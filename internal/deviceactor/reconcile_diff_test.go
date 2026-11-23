@@ -8,6 +8,7 @@ import (
 
 	"example.com/usp-controller/internal/device"
 	"example.com/usp-controller/internal/protocol"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestQueuedReconcileRechecksUnchangedPathFreshness(t *testing.T) {
@@ -145,5 +146,55 @@ func TestOversizedGeneratedReadDoesNotConsumeQueueOrReceipt(t *testing.T) {
 	}
 	if err := a.Tick(ctx); err != nil || len(sender.calls) != 1 {
 		t.Fatal("explicit command could not dispatch after rejected plan", err)
+	}
+}
+
+func TestPreviouslyQueuedOversizedGeneratedReadUnblocksFIFO(t *testing.T) {
+	a, _, sender, now := managedActor(t)
+	a.opts.MaxBytes = 4 * protocol.MaxRecord
+	a.opts.Policy.ObserveGetResponses = true
+	a.opts.Policy.ReadBeforeReconcile = true
+	path := "Device." + strings.Repeat("X", protocol.MaxRecord)
+	a.opts.Policy.Paths[path] = device.ManagedPath{Type: value.Type, Writable: true}
+	if _, err := a.SetDesired(ctx, device.SetDesiredRequest{ID: "desired", Values: map[string]device.ParameterValue{path: value}}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := a.load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := a.planObservation(s)
+	payload, err := proto.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Restore the shape an older writer persisted before wire validation.
+	id := device.RequestID("reconcile-observe-1")
+	deadline := now.Add(time.Minute).UTC()
+	fp, err := fingerprint(struct {
+		Payload  []byte
+		Deadline time.Time
+	}{payload, deadline})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Commands[id] = storedCommand{ObservationRevision: 1, Receipt: device.CommandReceipt{ID: id, Revision: 1, State: device.CommandQueued}, Payload: payload, Deadline: deadline}
+	s.Receipts[id] = receipt{Kind: "command", Fingerprint: fp, Revision: 1}
+	s.Queue = append(s.Queue, id)
+	if err := a.saveOrdinary(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.EnqueueCommand(ctx, command("explicit", deadline)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Tick(ctx); err != nil || len(sender.calls) != 0 {
+		t.Fatal("oversized generated command was not retired before dispatch", err)
+	}
+	c, err := a.GetCommand(ctx, id)
+	if err != nil || c.State != device.CommandCancelled || c.AttemptSequence != 0 || c.MessageID != "" {
+		t.Fatal("invalid retirement", c, err)
+	}
+	if err := a.Tick(ctx); err != nil || len(sender.calls) != 1 {
+		t.Fatal("explicit command did not progress on the next turn", err)
 	}
 }

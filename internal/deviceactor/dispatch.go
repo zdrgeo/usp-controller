@@ -164,14 +164,6 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	if s.AttemptSequence == math.MaxUint64 {
 		return ErrCapacity
 	}
-	if rate := a.opts.AttemptRateBudget; rate != nil {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !rate.TryTake() {
-			return nil
-		} // Leave intent queued without beginning.
-	}
 	random := make([]byte, 16)
 	if _, err = rand.Read(random); err != nil {
 		return err
@@ -184,7 +176,28 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	msg := &usp.Msg{Header: &usp.Header{MsgId: messageID, MsgType: kind}, Body: &usp.Body{MsgBody: &usp.Body_Request{Request: request}}}
 	// Validate encoding and size before committing the uncertainty boundary.
 	if _, err = protocol.Encode(a.id.ControllerID, a.id.AgentID, msg); err != nil {
-		return err
+		if c.DesiredRevision == 0 && c.ObservationRevision == 0 && c.VerificationRevision == 0 {
+			return err
+		}
+		// Earlier writers could queue generated commands that cannot be encoded.
+		// Keep their receipt and unblock the FIFO without recording an attempt.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := transition(&c, device.CommandCancelled, "generated command cannot be encoded for dispatch"); err != nil {
+			return err
+		}
+		s.Commands[id] = c
+		a.compactQueue(s)
+		return a.save(ctx, s)
+	}
+	if rate := a.opts.AttemptRateBudget; rate != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !rate.TryTake() {
+			return nil
+		} // Leave intent queued without beginning.
 	}
 	// Cancellation gates the durable begin even when no host budget is configured.
 	if err := ctx.Err(); err != nil {
