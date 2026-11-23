@@ -3,6 +3,7 @@ package deviceactor
 import (
 	"sort"
 	"strings"
+	"time"
 
 	"example.com/usp-controller/internal/pb/usp"
 	"google.golang.org/protobuf/proto"
@@ -67,7 +68,7 @@ func (a *Actor) planObservation(s *snapshot) (*usp.Request, string) {
 	return &usp.Request{ReqType: &usp.Request_Get{Get: &usp.Get{ParamPaths: paths, MaxDepth: 1}}}, "observation_eligible"
 }
 
-func (a *Actor) currentObservation(s *snapshot, c storedCommand) bool {
+func (a *Actor) currentObservation(s *snapshot, c storedCommand, now time.Time) bool {
 	p := a.opts.Policy
 	if p == nil || !p.ReadBeforeReconcile || !p.ObserveGetResponses || !p.Reconcile || c.ObservationRevision != s.DesiredRevision {
 		return false
@@ -88,7 +89,7 @@ func (a *Actor) currentObservation(s *snapshot, c storedCommand) bool {
 			return false
 		}
 		got, ok := s.Reported[path]
-		if !ok || !observationFresh(s, got, a.opts.Now()) || !p.Allows(path, got.Value, false) {
+		if !ok || !observationFresh(s, got, now) || !p.Allows(path, got.Value, false) {
 			needed = true
 		}
 	}

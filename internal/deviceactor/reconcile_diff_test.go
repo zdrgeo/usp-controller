@@ -8,9 +8,10 @@ import (
 )
 
 func TestQueuedReconcileRechecksUnchangedPathFreshness(t *testing.T) {
-	for _, stage := range []string{"maintenance", "after-export"} {
+	for _, stage := range []string{"maintenance", "after-export", "during-rate-admission"} {
 		t.Run(stage, func(t *testing.T) {
 			a, _, f, now := managedActor(t)
+			a.opts.Policy.CommandTimeoutSeconds = 180
 			a.opts.Policy.Paths["Device.Test.Stable"] = device.ManagedPath{Type: "string", Writable: true}
 			if _, err := a.Report(ctx, ReportRequest{ID: "stable", Identity: identity, ReceivedAt: *now, Values: map[string]device.ParameterValue{"Device.Test.Stable": value}}); err != nil {
 				t.Fatal(err)
@@ -31,13 +32,27 @@ func TestQueuedReconcileRechecksUnchangedPathFreshness(t *testing.T) {
 			if err = a.scheduleReconciliation(ctx, s); err != nil {
 				t.Fatal(err)
 			}
-			if stage == "maintenance" {
+			switch stage {
+			case "maintenance":
 				*now = now.Add(2 * time.Minute)
-			} else {
+			case "after-export":
 				if _, err = a.HandleNotify(ctx, valueNotification("export", *now)); err != nil {
 					t.Fatal(err)
 				}
 				a.publisher = &eventSink{after: func() { *now = now.Add(2 * time.Minute) }}
+			case "during-rate-admission":
+				armed := false
+				budget, err := device.NewAttemptRateBudget(1, 1, func() time.Time {
+					if armed {
+						*now = now.Add(2 * time.Minute)
+					}
+					return *now
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				a.opts.AttemptRateBudget = budget
+				armed = true
 			}
 			if err = a.Tick(ctx); err != nil || len(f.calls) != 0 {
 				t.Fatal("sent with stale unchanged desired path", err)

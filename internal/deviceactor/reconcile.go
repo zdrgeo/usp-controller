@@ -25,19 +25,19 @@ func (a *Actor) managedObservation(path, value string) bool {
 }
 
 // Both maintenance and the final pre-attempt check use the same provenance gates.
-func (a *Actor) currentGeneratedCommand(s *snapshot, c storedCommand) bool {
-	return (c.DesiredRevision == 0 || a.currentReconciliation(s, c)) &&
-		(c.ObservationRevision == 0 || a.currentObservation(s, c)) &&
-		(c.VerificationRevision == 0 || a.currentVerification(s, c))
+func (a *Actor) currentGeneratedCommand(s *snapshot, c storedCommand, now time.Time) bool {
+	return (c.DesiredRevision == 0 || a.currentReconciliation(s, c, now)) &&
+		(c.ObservationRevision == 0 || a.currentObservation(s, c, now)) &&
+		(c.VerificationRevision == 0 || a.currentVerification(s, c, now))
 }
 
-func (a *Actor) currentReconciliation(s *snapshot, c storedCommand) bool {
+func (a *Actor) currentReconciliation(s *snapshot, c storedCommand, now time.Time) bool {
 	if c.DesiredRevision != s.DesiredRevision {
 		return false
 	}
 	// Rebuild the complete diff without the one-command-per-revision admission
 	// guard. Observation changes may invalidate paths omitted from the old Set.
-	expected, _ := a.reconciliationDiff(s, a.opts.Now())
+	expected, _ := a.reconciliationDiff(s, now)
 	if expected == nil {
 		return false
 	}
@@ -237,8 +237,4 @@ func (a *Actor) GetStatus(ctx context.Context) (Status, error) {
 	capacity := out.RemainingCapacity()
 	out.Capacity = &capacity
 	return out, nil
-}
-
-func (a *Actor) convergence(s *snapshot) string {
-	return a.convergenceAt(s, a.opts.Now())
 }

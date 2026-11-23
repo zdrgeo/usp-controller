@@ -71,7 +71,7 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	changed := false
 	for id, c := range s.Commands {
 		state := c.Receipt.State
-		if state == device.CommandQueued && !a.currentGeneratedCommand(s, c) {
+		if state == device.CommandQueued && !a.currentGeneratedCommand(s, c, now) {
 			if err = transition(&c, device.CommandCancelled, "desired revision, policy or observation no longer eligible"); err != nil {
 				return err
 			}
@@ -135,16 +135,6 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	}
 	id := s.Queue[0]
 	c := s.Commands[id]
-	// Export and queue persistence may take time. Recheck observation eligibility
-	// immediately before beginning a generated command's uncertainty boundary.
-	if !a.currentGeneratedCommand(s, c) {
-		if err = transition(&c, device.CommandCancelled, "observation no longer eligible before attempt"); err != nil {
-			return err
-		}
-		s.Commands[id] = c
-		a.compactQueue(s)
-		return a.save(ctx, s)
-	}
 	request := new(usp.Request)
 	if err = proto.Unmarshal(c.Payload, request); err != nil {
 		return err
@@ -171,15 +161,6 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 		} // Leave intent queued; a later reminder can try again.
 		defer release() // Includes begin/result commits, errors and panics.
 	}
-	attemptedAt := a.opts.Now().UTC()
-	if !attemptedAt.Before(c.Deadline) {
-		if err := transition(&c, device.CommandExpired, "deadline reached before beginning attempt"); err != nil {
-			return err
-		}
-		s.Commands[id] = c
-		a.compactQueue(s)
-		return a.save(ctx, s)
-	}
 	if s.AttemptSequence == math.MaxUint64 {
 		return ErrCapacity
 	}
@@ -195,13 +176,12 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	if _, err = rand.Read(random); err != nil {
 		return err
 	}
-	c.MessageID = hex.EncodeToString(random)
+	messageID := hex.EncodeToString(random)
 	if op := request.GetOperate(); op != nil {
-		c.OperationKey = c.MessageID
-		op.CommandKey = c.OperationKey
+		op.CommandKey = messageID
 		op.SendResp = true
 	}
-	msg := &usp.Msg{Header: &usp.Header{MsgId: c.MessageID, MsgType: kind}, Body: &usp.Body{MsgBody: &usp.Body_Request{Request: request}}}
+	msg := &usp.Msg{Header: &usp.Header{MsgId: messageID, MsgType: kind}, Body: &usp.Body{MsgBody: &usp.Body_Request{Request: request}}}
 	// Validate encoding and size before committing the uncertainty boundary.
 	if _, err = protocol.Encode(a.id.ControllerID, a.id.AgentID, msg); err != nil {
 		return err
@@ -209,6 +189,28 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	// Cancellation gates the durable begin even when no host budget is configured.
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	// Check eligibility and deadline at the same instant recorded for begin.
+	attemptedAt := a.opts.Now().UTC()
+	if !a.currentGeneratedCommand(s, c, attemptedAt) {
+		if err = transition(&c, device.CommandCancelled, "observation no longer eligible before attempt"); err != nil {
+			return err
+		}
+		s.Commands[id] = c
+		a.compactQueue(s)
+		return a.save(ctx, s)
+	}
+	if !attemptedAt.Before(c.Deadline) {
+		if err := transition(&c, device.CommandExpired, "deadline reached before beginning attempt"); err != nil {
+			return err
+		}
+		s.Commands[id] = c
+		a.compactQueue(s)
+		return a.save(ctx, s)
+	}
+	c.MessageID = messageID
+	if op := request.GetOperate(); op != nil {
+		c.OperationKey = op.CommandKey
 	}
 	s.AttemptSequence++
 	c.AttemptSequence = s.AttemptSequence

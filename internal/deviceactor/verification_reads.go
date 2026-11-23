@@ -3,6 +3,7 @@ package deviceactor
 import (
 	"fmt"
 	"sort"
+	"time"
 
 	"example.com/usp-controller/internal/device"
 	"example.com/usp-controller/internal/pb/usp"
@@ -10,7 +11,7 @@ import (
 )
 
 // Verification is one observation opportunity, not permission to retry a write.
-func (a *Actor) verificationPaths(s *snapshot) ([]string, string) {
+func (a *Actor) verificationPaths(s *snapshot, now time.Time) ([]string, string) {
 	p := a.opts.Policy
 	if p == nil || !p.VerifyAfterReconcile || !p.Reconcile || !p.ObserveGetResponses {
 		return nil, "attempt_recorded"
@@ -34,7 +35,7 @@ func (a *Actor) verificationPaths(s *snapshot) ([]string, string) {
 		}
 		paths = append(paths, path)
 	}
-	if a.convergence(s) == "converged" {
+	if a.convergenceAt(s, now) == "converged" {
 		return nil, "converged"
 	}
 	sort.Strings(paths)
@@ -45,7 +46,7 @@ func (a *Actor) planVerification(s *snapshot) (*usp.Request, string) {
 	if s.Execution.Paused {
 		return nil, "paused"
 	}
-	paths, reason := a.verificationPaths(s)
+	paths, reason := a.verificationPaths(s, a.opts.Now())
 	if paths == nil {
 		return nil, reason
 	}
@@ -57,11 +58,11 @@ func (a *Actor) planVerification(s *snapshot) (*usp.Request, string) {
 	return &usp.Request{ReqType: &usp.Request_Get{Get: &usp.Get{ParamPaths: paths, MaxDepth: 1}}}, reason
 }
 
-func (a *Actor) currentVerification(s *snapshot, c storedCommand) bool {
+func (a *Actor) currentVerification(s *snapshot, c storedCommand, now time.Time) bool {
 	if c.VerificationRevision != s.DesiredRevision {
 		return false
 	}
-	paths, _ := a.verificationPaths(s)
+	paths, _ := a.verificationPaths(s, now)
 	if paths == nil {
 		return false
 	}
