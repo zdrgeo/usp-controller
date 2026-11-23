@@ -10,6 +10,7 @@ import (
 
 	"example.com/usp-controller/internal/device"
 	"example.com/usp-controller/internal/pb/usp"
+	"example.com/usp-controller/internal/protocol"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -142,6 +143,19 @@ func (a *Actor) scheduleReconciliation(ctx context.Context, s *snapshot) error {
 	}
 	if _, exists := s.Receipts[id]; exists {
 		return ErrConflict
+	}
+	// Use a placeholder with the same wire size as the dispatch message ID.
+	// Generated requests are Gets or Sets and need no Operate key substitution.
+	kind, err := protocol.RequestType(req)
+	if err != nil {
+		return err
+	}
+	msg := &usp.Msg{
+		Header: &usp.Header{MsgId: strings.Repeat("0", 32), MsgType: kind},
+		Body:   &usp.Body{MsgBody: &usp.Body_Request{Request: req}},
+	}
+	if _, err := protocol.Encode(a.id.ControllerID, a.id.AgentID, msg); err != nil {
+		return fmt.Errorf("encode generated command: %w", err)
 	}
 	payload, err := proto.MarshalOptions{Deterministic: true}.Marshal(req)
 	if err != nil {

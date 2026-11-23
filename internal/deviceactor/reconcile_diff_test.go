@@ -1,10 +1,13 @@
 package deviceactor
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"example.com/usp-controller/internal/device"
+	"example.com/usp-controller/internal/protocol"
 )
 
 func TestQueuedReconcileRechecksUnchangedPathFreshness(t *testing.T) {
@@ -117,5 +120,30 @@ func TestQueuedReconcileRequiresCompleteCurrentDiff(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOversizedGeneratedReadDoesNotConsumeQueueOrReceipt(t *testing.T) {
+	a, b, sender, now := managedActor(t)
+	a.opts.MaxBytes = 4 * protocol.MaxRecord
+	a.opts.Policy.ObserveGetResponses = true
+	a.opts.Policy.ReadBeforeReconcile = true
+	path := "Device." + strings.Repeat("X", protocol.MaxRecord)
+	a.opts.Policy.Paths[path] = device.ManagedPath{Type: value.Type, Writable: true}
+	if _, err := a.SetDesired(ctx, device.SetDesiredRequest{ID: "desired", Values: map[string]device.ParameterValue{path: value}}); err != nil {
+		t.Fatal(err)
+	}
+	saves := b.saves
+	if err := a.Tick(ctx); err == nil || b.saves != saves || len(sender.calls) != 0 {
+		t.Fatal("oversized generated read crossed admission", err)
+	}
+	if _, err := a.GetCommand(ctx, "reconcile-observe-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("oversized generated read left a command", err)
+	}
+	if _, err := a.EnqueueCommand(ctx, command("explicit", now.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Tick(ctx); err != nil || len(sender.calls) != 1 {
+		t.Fatal("explicit command could not dispatch after rejected plan", err)
 	}
 }
