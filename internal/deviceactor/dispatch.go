@@ -45,6 +45,16 @@ func commandView(c storedCommand, req *usp.Request) (device.DeviceCommand, error
 	}
 	return out, nil
 }
+
+// commandMessage prepares an owned request for publication.
+func commandMessage(request *usp.Request, kind usp.Header_MsgType, messageID string) *usp.Msg {
+	if op := request.GetOperate(); op != nil {
+		op.CommandKey = messageID
+		op.SendResp = true
+	}
+	return &usp.Msg{Header: &usp.Header{MsgId: messageID, MsgType: kind}, Body: &usp.Body{MsgBody: &usp.Body_Request{Request: request}}}
+}
+
 func transition(c *storedCommand, state device.CommandState, reason string) error {
 	if c.Receipt.Revision == math.MaxUint64 {
 		return ErrCapacity
@@ -169,22 +179,15 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 		return err
 	}
 	messageID := hex.EncodeToString(random)
-	if op := request.GetOperate(); op != nil {
-		op.CommandKey = messageID
-		op.SendResp = true
-	}
-	msg := &usp.Msg{Header: &usp.Header{MsgId: messageID, MsgType: kind}, Body: &usp.Body{MsgBody: &usp.Body_Request{Request: request}}}
+	msg := commandMessage(request, kind, messageID)
 	// Validate encoding and size before committing the uncertainty boundary.
 	if _, err = protocol.Encode(a.id.ControllerID, a.id.AgentID, msg); err != nil {
-		if c.DesiredRevision == 0 && c.ObservationRevision == 0 && c.VerificationRevision == 0 {
-			return err
-		}
-		// Earlier writers could queue generated commands that cannot be encoded.
+		// Earlier writers could queue commands that cannot be encoded.
 		// Keep their receipt and unblock the FIFO without recording an attempt.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := transition(&c, device.CommandCancelled, "generated command cannot be encoded for dispatch"); err != nil {
+		if err := transition(&c, device.CommandCancelled, "command cannot be encoded for dispatch"); err != nil {
 			return err
 		}
 		s.Commands[id] = c

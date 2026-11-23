@@ -3,11 +3,13 @@ package deviceactor
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"example.com/usp-controller/internal/device"
 	"example.com/usp-controller/internal/pb/usp"
+	"example.com/usp-controller/internal/protocol"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -236,5 +238,50 @@ func TestCancelledAndExpiredCommandsCannotPublish(t *testing.T) {
 	}
 	if len(f.calls) != 0 {
 		t.Fatal("cancelled/expired publication")
+	}
+}
+
+func TestOperateAdmissionChecksFinalWireSize(t *testing.T) {
+	a, b, _, now := executable(t)
+	a.opts.MaxBytes = 4 * protocol.MaxRecord
+	op := &usp.Operate{Command: "Device.Reboot()", InputArgs: map[string]string{"Argument": strings.Repeat("x", protocol.MaxRecord-512)}}
+	req := &usp.Request{ReqType: &usp.Request_Operate{Operate: op}}
+	msg := &usp.Msg{
+		Header: &usp.Header{MsgId: strings.Repeat("0", 32), MsgType: usp.Header_OPERATE},
+		Body:   &usp.Body{MsgBody: &usp.Body_Request{Request: req}},
+	}
+	wire, err := protocol.Encode(identity.ControllerID, identity.AgentID, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op.InputArgs["Argument"] += strings.Repeat("x", protocol.MaxRecord-len(wire))
+	if _, err := protocol.Encode(identity.ControllerID, identity.AgentID, msg); err != nil {
+		t.Fatal("fixture must fit before correlation fields are added", err)
+	}
+	r := device.CommandRequest{ID: "operation", Deadline: now.Add(time.Minute), Request: req}
+	if _, err := a.EnqueueCommand(ctx, r); !errors.Is(err, ErrInvalid) || b.saves != 0 {
+		t.Fatal("admission accepted an oversized dispatch record", err)
+	}
+	if op.CommandKey != "" || op.SendResp {
+		t.Fatal("admission changed the caller's request")
+	}
+
+	// An older snapshot-only actor could already have admitted this intent.
+	shadow, err := New(identity, b, a.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := shadow.EnqueueCommand(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.EnqueueCommand(ctx, r); err != nil {
+		t.Fatal("existing receipt could not be recovered", err)
+	}
+	if err := a.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.GetCommand(ctx, r.ID)
+	if err != nil || c.State != device.CommandCancelled || c.MessageID != "" || c.AttemptSequence != 0 {
+		t.Fatal("unencodable prior command crossed begin", c.State, err)
 	}
 }

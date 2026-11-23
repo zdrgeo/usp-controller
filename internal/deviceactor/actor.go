@@ -545,18 +545,9 @@ func (a *Actor) EnqueueCommand(ctx context.Context, r device.CommandRequest) (de
 	if r.ExpectedPolicyFingerprint != "" && !ValidTwinPolicyFingerprint(r.ExpectedPolicyFingerprint) {
 		return zero, ErrInvalid
 	}
-	if _, err := protocol.RequestType(r.Request); err != nil {
+	kind, err := protocol.RequestType(r.Request)
+	if err != nil {
 		return zero, fmt.Errorf("%w: %v", ErrInvalid, err)
-	}
-	if a.transport != nil && r.Request.GetOperate() != nil && !concreteOperation(r.Request.GetOperate().Command) {
-		return zero, fmt.Errorf("%w: Operate requires one concrete command path", ErrInvalid)
-	}
-	if a.transport != nil {
-		kind, _ := protocol.RequestType(r.Request)
-		msg := &usp.Msg{Header: &usp.Header{MsgId: strings.Repeat("0", 32), MsgType: kind}, Body: &usp.Body{MsgBody: &usp.Body_Request{Request: r.Request}}}
-		if _, err := protocol.Encode(a.id.ControllerID, a.id.AgentID, msg); err != nil {
-			return zero, fmt.Errorf("%w: %v", ErrInvalid, err)
-		}
 	}
 
 	payload, err := proto.MarshalOptions{Deterministic: true}.Marshal(r.Request)
@@ -591,6 +582,19 @@ func (a *Actor) EnqueueCommand(ctx context.Context, r device.CommandRequest) (de
 	}
 	if !r.Deadline.After(a.opts.Now()) {
 		return zero, ErrInvalid
+	}
+	if a.transport != nil {
+		request := r.Request
+		if op := request.GetOperate(); op != nil {
+			if !concreteOperation(op.Command) {
+				return zero, fmt.Errorf("%w: Operate requires one concrete command path", ErrInvalid)
+			}
+			request = proto.CloneOf(request)
+		}
+		msg := commandMessage(request, kind, strings.Repeat("0", 32))
+		if _, err := protocol.Encode(a.id.ControllerID, a.id.AgentID, msg); err != nil {
+			return zero, fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
 	}
 	result := device.CommandReceipt{ID: r.ID, Revision: 1, State: device.CommandQueued}
 	s.Commands[r.ID] = storedCommand{Receipt: result, Payload: payload, Deadline: r.Deadline}
