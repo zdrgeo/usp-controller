@@ -55,6 +55,18 @@ func commandMessage(request *usp.Request, kind usp.Header_MsgType, messageID str
 	return &usp.Msg{Header: &usp.Header{MsgId: messageID, MsgType: kind}, Body: &usp.Body{MsgBody: &usp.Body_Request{Request: request}}}
 }
 
+func (a *Actor) cancelUndispatchable(ctx context.Context, s *snapshot, c storedCommand, reason string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := transition(&c, device.CommandCancelled, reason); err != nil {
+		return err
+	}
+	s.Commands[c.Receipt.ID] = c
+	a.compactQueue(s)
+	return a.save(ctx, s)
+}
+
 func transition(c *storedCommand, state device.CommandState, reason string) error {
 	if c.Receipt.Revision == math.MaxUint64 {
 		return ErrCapacity
@@ -149,13 +161,13 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	if err = proto.Unmarshal(c.Payload, request); err != nil {
 		return err
 	}
+	if op := request.GetOperate(); op != nil && !concreteOperation(op.Command) {
+		return a.cancelUndispatchable(ctx, s, c, "Operate requires one concrete command path")
+	}
 	// Do not begin a new potentially asynchronous operation when even the hard
 	// inbox/outbox limit has no room for its completion. No attempt is recorded.
 	if request.GetOperate() != nil && a.opts.CompletionReserve.Notifications > 0 && (len(s.Inbox) >= a.opts.MaxReceipts || len(s.Outbox) >= a.opts.MaxCommands) {
 		return ErrCapacity
-	}
-	if op := request.GetOperate(); op != nil && !concreteOperation(op.Command) {
-		return ErrInvalid
 	}
 	kind, err := protocol.RequestType(request)
 	if err != nil {
@@ -184,15 +196,7 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	if _, err = protocol.Encode(a.id.ControllerID, a.id.AgentID, msg); err != nil {
 		// Earlier writers could queue commands that cannot be encoded.
 		// Keep their receipt and unblock the FIFO without recording an attempt.
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := transition(&c, device.CommandCancelled, "command cannot be encoded for dispatch"); err != nil {
-			return err
-		}
-		s.Commands[id] = c
-		a.compactQueue(s)
-		return a.save(ctx, s)
+		return a.cancelUndispatchable(ctx, s, c, "command cannot be encoded for dispatch")
 	}
 	if rate := a.opts.AttemptRateBudget; rate != nil {
 		if err := ctx.Err(); err != nil {

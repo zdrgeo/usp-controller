@@ -285,3 +285,33 @@ func TestOperateAdmissionChecksFinalWireSize(t *testing.T) {
 		t.Fatal("unencodable prior command crossed begin", c.State, err)
 	}
 }
+
+func TestShadowOperateWithNonConcreteTargetDoesNotBlockQueue(t *testing.T) {
+	a, b, sender, now := executable(t)
+	shadow, err := New(identity, b, a.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := command("old-operation", now.Add(time.Minute))
+	r.Request = &usp.Request{ReqType: &usp.Request_Operate{Operate: &usp.Operate{Command: "Device.Test.*.Reset()"}}}
+	if _, err := shadow.EnqueueCommand(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.EnqueueCommand(ctx, command("next", r.Deadline)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Tick(ctx); err != nil || len(sender.calls) != 0 {
+		t.Fatal("invalid queued Operate reached transport or blocked the turn", err)
+	}
+	got, err := a.EnqueueCommand(ctx, r)
+	if err != nil || got.State != device.CommandCancelled {
+		t.Fatal("cancelled receipt could not be recovered", got, err)
+	}
+	c, err := a.GetCommand(ctx, r.ID)
+	if err != nil || c.AttemptSequence != 0 || c.MessageID != "" {
+		t.Fatal("invalid Operate recorded an attempt", err)
+	}
+	if err := a.Tick(ctx); err != nil || len(sender.calls) != 1 {
+		t.Fatal("valid queued command did not progress", err)
+	}
+}
