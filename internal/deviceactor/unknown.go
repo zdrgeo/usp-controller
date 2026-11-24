@@ -5,8 +5,6 @@ import (
 	"strings"
 
 	"example.com/usp-controller/internal/device"
-	"example.com/usp-controller/internal/pb/usp"
-	"google.golang.org/protobuf/proto"
 )
 
 func blocksUnknown(c storedCommand) bool {
@@ -68,9 +66,5 @@ func (a *Actor) AcknowledgeUnknown(ctx context.Context, r device.AcknowledgeUnkn
 			return device.DeviceCommand{}, err
 		}
 	}
-	req := new(usp.Request)
-	if err := proto.Unmarshal(c.Payload, req); err != nil {
-		return device.DeviceCommand{}, err
-	}
-	return commandView(c, req)
+	return commandView(c)
 }

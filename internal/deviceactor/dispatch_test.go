@@ -345,6 +345,17 @@ func TestInvalidRestoredExplicitCommandUnblocksQueue(t *testing.T) {
 			if err != nil || recovered.State != device.CommandCancelled || recovered.Revision != accepted.Revision+1 {
 				t.Fatal("original receipt was not recoverable", recovered, err)
 			}
+			details, err := a.GetCommand(ctx, first.ID)
+			if err != nil || details.State != device.CommandCancelled || details.Reason == "" {
+				t.Fatal("cancelled command details unavailable", err)
+			}
+			if name == "malformed protobuf" {
+				output, err := commandOutput(details)
+				if err != nil || len(output.Request) != 0 || output.Reason != details.Reason {
+					t.Fatal("wire response did not preserve cancellation metadata", output, err)
+				}
+			}
+
 			s, err = a.load(ctx)
 			if err != nil {
 				t.Fatal(err)

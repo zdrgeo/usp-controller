@@ -619,11 +619,7 @@ func (a *Actor) GetCommand(ctx context.Context, id device.RequestID) (device.Dev
 	if !ok {
 		return device.DeviceCommand{}, ErrNotFound
 	}
-	req := new(usp.Request)
-	if err = proto.Unmarshal(c.Payload, req); err != nil {
-		return device.DeviceCommand{}, err
-	}
-	return commandView(c, req)
+	return commandView(c)
 }
 func (a *Actor) CancelCommand(ctx context.Context, r device.CancelCommandRequest) (device.DeviceCommand, error) {
 	a.mu.Lock()
@@ -638,11 +634,7 @@ func (a *Actor) CancelCommand(ctx context.Context, r device.CancelCommandRequest
 	}
 	// A retry after an ambiguous cancellation commit returns the same result.
 	if c.Receipt.State == device.CommandCancelled && r.ExpectedRevision < math.MaxUint64 && c.Receipt.Revision == r.ExpectedRevision+1 {
-		req := new(usp.Request)
-		if err = proto.Unmarshal(c.Payload, req); err != nil {
-			return device.DeviceCommand{}, err
-		}
-		return commandView(c, req)
+		return commandView(c)
 	}
 	if c.Receipt.State != device.CommandQueued || c.Receipt.Revision != r.ExpectedRevision {
 		return device.DeviceCommand{}, ErrConflict
@@ -658,11 +650,7 @@ func (a *Actor) CancelCommand(ctx context.Context, r device.CancelCommandRequest
 	if err = a.save(ctx, s); err != nil {
 		return device.DeviceCommand{}, err
 	}
-	req := new(usp.Request)
-	if err = proto.Unmarshal(c.Payload, req); err != nil {
-		return device.DeviceCommand{}, err
-	}
-	return commandView(c, req)
+	return commandView(c)
 }
 func (a *Actor) compactQueue(s *snapshot) {
 	out := s.Queue[:0]

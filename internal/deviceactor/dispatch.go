@@ -29,7 +29,15 @@ func NewExecuting(id device.DeviceIdentity, b Backend, o Options, t device.Devic
 	a.transport = t
 	return a, nil
 }
-func commandView(c storedCommand, req *usp.Request) (device.DeviceCommand, error) {
+func commandView(c storedCommand) (device.DeviceCommand, error) {
+	req := new(usp.Request)
+	if err := proto.Unmarshal(c.Payload, req); err != nil {
+		if c.Receipt.State != device.CommandCancelled {
+			return device.DeviceCommand{}, err
+		}
+		// A cancelled command can retain undecodable bytes as historical evidence.
+		req = nil
+	}
 	out := device.DeviceCommand{ObservationFreshUntil: c.ObservationFreshUntil, MutationOutcomeAt: c.MutationOutcomeAt, AttemptedAt: c.AttemptedAt, AttemptSequence: c.AttemptSequence, UnknownAcknowledgement: c.UnknownAcknowledgement, VerificationRevision: c.VerificationRevision, ObservationRevision: c.ObservationRevision, DesiredRevision: c.DesiredRevision, CommandReceipt: c.Receipt, Request: req, Deadline: c.Deadline, Reason: c.Reason, MessageID: c.MessageID, AttemptID: c.MessageID, OperationKey: c.OperationKey}
 	if len(c.Result) > 0 {
 		out.Result = new(usp.Msg)
