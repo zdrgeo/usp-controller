@@ -159,7 +159,7 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	c := s.Commands[id]
 	request := new(usp.Request)
 	if err = proto.Unmarshal(c.Payload, request); err != nil {
-		return err
+		return a.cancelUndispatchable(ctx, s, c, "queued command payload cannot be decoded")
 	}
 	if op := request.GetOperate(); op != nil && !concreteOperation(op.Command) {
 		return a.cancelUndispatchable(ctx, s, c, "Operate requires one concrete command path")
@@ -171,7 +171,7 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	}
 	kind, err := protocol.RequestType(request)
 	if err != nil {
-		return err
+		return a.cancelUndispatchable(ctx, s, c, "queued command operation is unsupported")
 	}
 	if budget := a.opts.AttemptBudget; budget != nil {
 		if err := ctx.Err(); err != nil {

@@ -315,3 +315,46 @@ func TestShadowOperateWithNonConcreteTargetDoesNotBlockQueue(t *testing.T) {
 		t.Fatal("valid queued command did not progress", err)
 	}
 }
+
+func TestInvalidRestoredExplicitCommandUnblocksQueue(t *testing.T) {
+	for name, payload := range map[string][]byte{"malformed protobuf": {0xff}, "missing operation": {}} {
+		t.Run(name, func(t *testing.T) {
+			a, _, sender, now := executable(t)
+			first := command("first", now.Add(time.Minute))
+			accepted, err := a.EnqueueCommand(ctx, first)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := a.EnqueueCommand(ctx, command("next", first.Deadline)); err != nil {
+				t.Fatal(err)
+			}
+			s, err := a.load(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stored := s.Commands[first.ID]
+			stored.Payload = payload
+			s.Commands[first.ID] = stored
+			if err := a.save(ctx, s); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Tick(ctx); err != nil || len(sender.calls) != 0 {
+				t.Fatal("invalid command was not retired before dispatch", err)
+			}
+			recovered, err := a.EnqueueCommand(ctx, first)
+			if err != nil || recovered.State != device.CommandCancelled || recovered.Revision != accepted.Revision+1 {
+				t.Fatal("original receipt was not recoverable", recovered, err)
+			}
+			s, err = a.load(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.AttemptSequence != 0 || s.Commands[first.ID].MessageID != "" {
+				t.Fatal("invalid command recorded an attempt")
+			}
+			if err := a.Tick(ctx); err != nil || len(sender.calls) != 1 {
+				t.Fatal("valid queued command did not progress", err)
+			}
+		})
+	}
+}
