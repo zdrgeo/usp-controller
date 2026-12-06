@@ -163,8 +163,9 @@ restore writes anything. The guard also preserves any command currently holding
 the dispatch slot, including an unacknowledged unknown outcome. Its command and
 receipt must match the backup. The backup must also retain the recorded generated
 write for any desired revision it would reactivate or allow new mutations to
-reach again. A backup preserves command attempt identities and their receipts,
-and keeps the attempt sequence and observation invalidation cutoff monotonic.
+reach again. A backup preserves recorded command attempt evidence, including responses,
+completion results and acknowledgements, together with the corresponding
+receipts. The attempt sequence and observation invalidation cutoff stay monotonic.
 Restoring desired state can still affect later reconciliation decisions.
 
 Run the isolated live Redis migration, managed restore, and etcd cutover drills with

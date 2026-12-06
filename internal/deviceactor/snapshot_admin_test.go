@@ -254,7 +254,7 @@ func TestSnapshotAdministration(t *testing.T) {
 		t.Fatal(e)
 	}
 	if e := b.RestoreSnapshot(ctx, SnapshotBackup{Format: 1, Snapshot: conflicting}, current); !errors.Is(e, ErrConflict) ||
-		!strings.Contains(e.Error(), "replace retained command attempt identity") {
+		!strings.Contains(e.Error(), "replace retained command attempt evidence") {
 		t.Fatal("restore replaced the receipt of a retained attempt", e)
 	}
 	_, current, e = b.ExportSnapshot(ctx)
@@ -330,5 +330,30 @@ func TestRestoreDispatchPreservesObservationInvalidation(t *testing.T) {
 	}
 	if err := validateRestoreDispatch(b.state, b.state); err != nil {
 		t.Fatal("restore rejected its current observation boundary", err)
+	}
+}
+
+func TestRestoreDispatchPreservesSettledAttempt(t *testing.T) {
+	a, b, _, now := executable(t)
+	if _, err := a.EnqueueCommand(ctx, command("read", now.Add(time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	beforeResponse := append([]byte(nil), b.state...)
+	c, err := a.GetCommand(ctx, "read")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.HandleResponse(ctx, device.DeviceResponse{Identity: identity, Message: response(c.MessageID)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRestoreDispatch(beforeResponse, b.state); !errors.Is(err, ErrConflict) ||
+		!strings.Contains(err.Error(), "replace retained command attempt evidence") {
+		t.Fatal("restore allowed a settled attempt to become unresolved", err)
+	}
+	if err := validateRestoreDispatch(b.state, b.state); err != nil {
+		t.Fatal("restore rejected its settled attempt evidence", err)
 	}
 }

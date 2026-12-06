@@ -131,9 +131,8 @@ func validateRestoreDispatch(backup, live []byte) error {
 			continue
 		}
 		kept := restored.Commands[id]
-		if kept.MessageID != command.MessageID || kept.AttemptSequence != command.AttemptSequence ||
-			restored.Receipts[id] != current.Receipts[id] {
-			return fmt.Errorf("%w: backup would replace retained command attempt identity", ErrConflict)
+		if !reflect.DeepEqual(kept, command) || restored.Receipts[id] != current.Receipts[id] {
+			return fmt.Errorf("%w: backup would replace retained command attempt evidence", ErrConflict)
 		}
 	}
 	for _, s := range []*snapshot{&restored, &current} {
