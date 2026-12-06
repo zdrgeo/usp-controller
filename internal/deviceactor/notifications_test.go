@@ -270,7 +270,22 @@ func TestOperationCompletionOrderingAndFailures(t *testing.T) {
 				if _, err := a.GetCommand(ctx, "op"); err == nil || !strings.Contains(err.Error(), "response does not match command") {
 					t.Fatal("restored command accepted unrelated response evidence", err)
 				}
+				// An exported event retains a receipt that links its completion.
 				s.Commands["op"] = original
+				s.Outbox = nil
+				if err := a.save(ctx, s); err != nil {
+					t.Fatal(err)
+				}
+				if got, err := a.GetCommand(ctx, "op"); err != nil || got.Completion == nil {
+					t.Fatal("export removed completion evidence", err)
+				}
+				delete(s.Inbox, "complete")
+				if err := a.save(ctx, s); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := a.GetCommand(ctx, "op"); err == nil || !strings.Contains(err.Error(), "missing its notification receipt") {
+					t.Fatal("completion without a durable notification receipt was accepted", err)
+				}
 				wrongKey := proto.CloneOf(n.Message)
 				wrongKey.GetBody().GetRequest().GetNotify().GetOperComplete().CommandKey = "other-attempt"
 				stored := s.Commands["op"]

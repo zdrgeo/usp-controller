@@ -216,7 +216,7 @@ func (a *Actor) load(ctx context.Context) (*snapshot, error) {
 			}
 			messageIDs[c.MessageID] = true
 		}
-		if err := validateOperationEvidence(c); err != nil {
+		if err := validateOperationEvidence(c, s.Inbox); err != nil {
 			return nil, err
 		}
 		if err := validateStoredResponse(c); err != nil {

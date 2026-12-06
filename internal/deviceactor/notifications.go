@@ -71,7 +71,7 @@ func (a *Actor) validateEvents(s *snapshot) error {
 	return nil
 }
 
-func validateOperationEvidence(c storedCommand) error {
+func validateOperationEvidence(c storedCommand, inbox map[string]string) error {
 	if c.OperationKey == "" {
 		if c.Receipt.State == device.CommandAwaitingCompletion || len(c.Completion) > 0 {
 			return fmt.Errorf("missing command operation key")
@@ -95,6 +95,10 @@ func validateOperationEvidence(c storedCommand) error {
 	if complete == nil || complete.OperationResp == nil || complete.CommandKey != c.OperationKey ||
 		complete.ObjPath+complete.CommandName != req.GetOperate().GetCommand() {
 		return fmt.Errorf("stored operation completion does not match command")
+	}
+	fp, err := fingerprint(c.Completion)
+	if err != nil || inbox[msg.GetHeader().GetMsgId()] != fp {
+		return fmt.Errorf("stored operation completion missing its notification receipt")
 	}
 	state := device.CommandSucceeded
 	if complete.GetCmdFailure() != nil {
