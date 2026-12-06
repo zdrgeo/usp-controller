@@ -158,6 +158,7 @@ node-loss and whole-site restore gates remain open. See the
 Managed restore checks each queued command in the backup against the live
 snapshot identified by the supplied ETag. Its command receipt, payload, deadline
 and generated provenance must match live queued intent with no recorded attempt.
+Retained queued commands keep their live relative order.
 A missing, cancelled or attempted live command causes a conflict before the
 restore writes anything. The guard also preserves any command currently holding
 the dispatch slot, including an unacknowledged unknown outcome. Its command and
@@ -165,7 +166,8 @@ receipt must match the backup. The backup must also retain the recorded generate
 write for any desired revision it would reactivate or allow new mutations to
 reach again. A backup preserves recorded command attempt evidence, including responses,
 completion results and acknowledgements, together with the corresponding
-receipts. The attempt sequence and observation invalidation cutoff stay monotonic.
+receipts. A backup cannot introduce an attempt absent from the live snapshot.
+The attempt sequence and observation invalidation cutoff stay monotonic.
 Restoring desired state can still affect later reconciliation decisions.
 
 Run the isolated live Redis migration, managed restore, and etcd cutover drills with

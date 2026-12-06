@@ -148,13 +148,15 @@ func validateRestoreDispatch(backup, live []byte) error {
 	if restored.observationBarrier.Before(current.observationBarrier) {
 		return fmt.Errorf("%w: backup would roll back observation invalidation", ErrConflict)
 	}
-	liveQueue := make(map[device.RequestID]bool, len(current.Queue))
-	for _, id := range current.Queue {
-		liveQueue[id] = true
+	liveQueue := make(map[device.RequestID]int, len(current.Queue))
+	for position, id := range current.Queue {
+		liveQueue[id] = position + 1
 	}
+	previousPosition := 0
 	for _, id := range restored.Queue {
+		position := liveQueue[id]
 		want, have := restored.Commands[id], current.Commands[id]
-		if !liveQueue[id] || have.Receipt.State != device.CommandQueued || have.MessageID != "" ||
+		if position == 0 || have.Receipt.State != device.CommandQueued || have.MessageID != "" ||
 			have.AttemptSequence != 0 || !have.AttemptedAt.IsZero() || have.OperationKey != "" ||
 			restored.Receipts[id] != current.Receipts[id] || want.Receipt != have.Receipt ||
 			!want.Deadline.Equal(have.Deadline) || !bytes.Equal(want.Payload, have.Payload) ||
@@ -162,6 +164,10 @@ func validateRestoreDispatch(backup, live []byte) error {
 			want.VerificationRevision != have.VerificationRevision {
 			return fmt.Errorf("%w: backup queue differs from live unattempted intent", ErrConflict)
 		}
+		if position <= previousPosition {
+			return fmt.Errorf("%w: backup would reorder live queued commands", ErrConflict)
+		}
+		previousPosition = position
 	}
 	return nil
 }

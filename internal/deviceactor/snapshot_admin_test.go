@@ -362,3 +362,25 @@ func TestRestoreDispatchPreservesSettledAttempt(t *testing.T) {
 		t.Fatal("restore rejected its settled attempt evidence", err)
 	}
 }
+
+func TestRestoreDispatchPreservesQueueOrder(t *testing.T) {
+	a, b, _, now := executable(t)
+	for _, id := range []device.RequestID{"first", "second"} {
+		if _, err := a.EnqueueCommand(ctx, command(id, now.Add(time.Hour))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := a.load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Queue[0], s.Queue[1] = s.Queue[1], s.Queue[0]
+	reordered, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRestoreDispatch(reordered, b.state); !errors.Is(err, ErrConflict) ||
+		!strings.Contains(err.Error(), "reorder live queued commands") {
+		t.Fatal("restore allowed queued commands to change order", err)
+	}
+}
