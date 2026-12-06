@@ -77,9 +77,6 @@ func (a *Actor) projectGet(s *snapshot, c storedCommand, req *usp.Request, r dev
 	if r.ReceivedAt.IsZero() || r.ReceivedAt.After(now) {
 		return
 	}
-	if r.ReceivedAt.After(s.LastContact) {
-		s.LastContact = r.ReceivedAt.UTC()
-	}
 	until := c.AttemptedAt.Add(a.opts.Freshness) // Legacy attempts have no pinned window.
 	if c.ObservationFreshUntil != nil {
 		until = *c.ObservationFreshUntil
@@ -138,8 +135,11 @@ func (a *Actor) projectGet(s *snapshot, c storedCommand, req *usp.Request, r dev
 
 // All fallback decisions are made locally before the single backend Save. Never
 // retry a possibly committed backend operation to recover optional twin growth.
-func (a *Actor) saveGetResponse(ctx context.Context, s *snapshot, c storedCommand, req *usp.Request, r device.DeviceResponse, maxBytes int) error {
+func (a *Actor) saveResponseEvidence(ctx context.Context, s *snapshot, c storedCommand, req *usp.Request, r device.DeviceResponse, maxBytes int) error {
 	reported, revision, contact := s.Reported, s.ReportedRevision, s.LastContact
+	if r.ReceivedAt.After(contact) && !r.ReceivedAt.Before(c.AttemptedAt) && !r.ReceivedAt.After(a.opts.Now()) {
+		s.LastContact = r.ReceivedAt.UTC()
+	}
 	a.projectGet(s, c, req, r)
 	data, err := a.encodeSnapshot(s, maxBytes)
 	if errors.Is(err, ErrCapacity) && (s.ReportedRevision != revision || !s.LastContact.Equal(contact)) {

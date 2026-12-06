@@ -482,3 +482,41 @@ func TestRestoredCommandsCannotBothHoldDispatchSlot(t *testing.T) {
 		t.Fatal("snapshot with conflicting dispatch ownership was accepted", err)
 	}
 }
+
+func TestMatchedResponseUpdatesContactOnlyOnFirstValidCommit(t *testing.T) {
+	a, b, _, now := executable(t)
+	if _, err := a.EnqueueCommand(ctx, command("read", now.Add(time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.GetCommand(ctx, "read")
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Second)
+	received := *now
+	r := device.DeviceResponse{Identity: identity, ReceivedAt: received, Message: response(c.MessageID)}
+	b.failSave = true
+	if err := a.HandleResponse(ctx, r); err == nil {
+		t.Fatal("expected response save failure")
+	}
+	b.failSave = false
+	twin, err := a.GetTwin(ctx)
+	if err != nil || !twin.LastContact.IsZero() {
+		t.Fatal("contact escaped failed response save", twin.LastContact, err)
+	}
+	if err := a.HandleResponse(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Second)
+	r.ReceivedAt = *now
+	if err := a.HandleResponse(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	twin, err = a.GetTwin(ctx)
+	if err != nil || !twin.LastContact.Equal(received) || twin.ReportedRevision != 0 {
+		t.Fatal("contact was lost, refreshed by retry, or treated as an observation", twin, err)
+	}
+}

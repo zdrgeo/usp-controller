@@ -381,7 +381,7 @@ func (a *Actor) HandleResponse(ctx context.Context, r device.DeviceResponse) err
 			}
 			c.Result = payload
 			s.Commands[id] = c
-			return a.saveWithBudget(ctx, s, maxBytes)
+			return a.saveResponseEvidence(ctx, s, c, req, r, maxBytes)
 		}
 		switch c.Receipt.State {
 		case device.CommandAttempting, device.CommandAwaitingResponse, device.CommandUnknown:
@@ -395,7 +395,7 @@ func (a *Actor) HandleResponse(ctx context.Context, r device.DeviceResponse) err
 		c.Result = payload
 		a.markMutationOutcome(s, &c, req)
 		s.Commands[id] = c
-		return a.saveGetResponse(ctx, s, c, req, r, maxBytes)
+		return a.saveResponseEvidence(ctx, s, c, req, r, maxBytes)
 	}
 	return ErrNotFound
 }
