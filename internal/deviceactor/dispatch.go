@@ -310,6 +310,35 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	return a.save(ctx, s)
 }
 
+func matchResponse(c storedCommand, req *usp.Request, msg *usp.Msg) error {
+	kind, err := protocol.RequestType(req)
+	if err != nil {
+		return err
+	}
+	if msg.GetHeader().GetMsgId() != c.MessageID ||
+		(msg.GetHeader().GetMsgType() != kind+1 && msg.GetHeader().GetMsgType() != usp.Header_ERROR) {
+		return ErrConflict
+	}
+	return nil
+}
+
+func validateStoredResponse(c storedCommand) error {
+	if len(c.Result) == 0 {
+		return nil
+	}
+	req, msg := new(usp.Request), new(usp.Msg)
+	if c.MessageID == "" || proto.Unmarshal(c.Payload, req) != nil || proto.Unmarshal(c.Result, msg) != nil ||
+		protocol.ValidateResponse(msg) != nil || matchResponse(c, req, msg) != nil {
+		return fmt.Errorf("stored response does not match command attempt")
+	}
+	switch c.Receipt.State {
+	case device.CommandAwaitingCompletion, device.CommandUnknown, device.CommandSucceeded, device.CommandFailed:
+		return nil
+	default:
+		return fmt.Errorf("stored response on incompatible command state")
+	}
+}
+
 func (a *Actor) HandleResponse(ctx context.Context, r device.DeviceResponse) error {
 	if a.transport == nil {
 		return ErrDisabled
@@ -334,12 +363,8 @@ func (a *Actor) HandleResponse(ctx context.Context, r device.DeviceResponse) err
 		if err = proto.Unmarshal(c.Payload, req); err != nil {
 			return err
 		}
-		kind, err := protocol.RequestType(req)
-		if err != nil {
+		if err := matchResponse(c, req, r.Message); err != nil {
 			return err
-		}
-		if r.Message.Header.MsgType != kind+1 && r.Message.Header.MsgType != usp.Header_ERROR {
-			return ErrConflict
 		}
 		payload, err := proto.MarshalOptions{Deterministic: true}.Marshal(r.Message)
 		if err != nil {

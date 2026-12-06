@@ -219,6 +219,9 @@ func (a *Actor) load(ctx context.Context) (*snapshot, error) {
 		if err := validateOperationEvidence(c); err != nil {
 			return nil, err
 		}
+		if err := validateStoredResponse(c); err != nil {
+			return nil, err
+		}
 		if ack := c.UnknownAcknowledgement; ack != nil {
 			if sourceSchema < 4 || !validAcknowledgement(ack) || ack.Revision > c.Receipt.Revision || c.MessageID == "" || acknowledged[ack.RequestID] {
 				return nil, fmt.Errorf("invalid unknown acknowledgement")

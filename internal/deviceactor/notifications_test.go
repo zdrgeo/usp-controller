@@ -255,6 +255,22 @@ func TestOperationCompletionOrderingAndFailures(t *testing.T) {
 				t.Fatal("duplicate completion export")
 			}
 			if order == "before-response" {
+				original := s.Commands["op"]
+				wrongReply := proto.CloneOf(response.Message)
+				wrongReply.Header.MsgId = "other-attempt"
+				modified := original
+				modified.Result, err = proto.Marshal(wrongReply)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.Commands["op"] = modified
+				if err := a.save(ctx, s); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := a.GetCommand(ctx, "op"); err == nil || !strings.Contains(err.Error(), "response does not match command") {
+					t.Fatal("restored command accepted unrelated response evidence", err)
+				}
+				s.Commands["op"] = original
 				wrongKey := proto.CloneOf(n.Message)
 				wrongKey.GetBody().GetRequest().GetNotify().GetOperComplete().CommandKey = "other-attempt"
 				stored := s.Commands["op"]
