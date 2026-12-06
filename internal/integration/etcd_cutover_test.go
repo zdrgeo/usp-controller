@@ -178,6 +178,8 @@ func testEtcdRestoreCutover(t *testing.T, source string, base device.DeviceIdent
 			t.Fatal("old transaction did not reach gate")
 		}
 		switchRoute(unsafeRoute, urls)
+		// The gated transaction must dial the replacement, not reuse an old socket.
+		unguardedTransport.CloseIdleConnections()
 		release.Do(func() { close(unguardedGate.release) })
 		<-done
 		if writeErr == nil || !strings.Contains(writeErr.Error(), "HTTP 400") || !strings.Contains(unguardedGate.errorBody, "compacted") {
@@ -245,6 +247,7 @@ func testEtcdRestoreCutover(t *testing.T, source string, base device.DeviceIdent
 			t.Fatal("transaction did not reach gate")
 		}
 		switchRoute(safeRoute, urls)
+		gateTransport.CloseIdleConnections()
 		release.Do(func() { close(gate.release) })
 		<-done
 		if saveErr == nil {
