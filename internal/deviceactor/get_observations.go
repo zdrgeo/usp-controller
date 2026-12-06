@@ -138,15 +138,15 @@ func (a *Actor) projectGet(s *snapshot, c storedCommand, req *usp.Request, r dev
 
 // All fallback decisions are made locally before the single backend Save. Never
 // retry a possibly committed backend operation to recover optional twin growth.
-func (a *Actor) saveGetResponse(ctx context.Context, s *snapshot, c storedCommand, req *usp.Request, r device.DeviceResponse) error {
+func (a *Actor) saveGetResponse(ctx context.Context, s *snapshot, c storedCommand, req *usp.Request, r device.DeviceResponse, maxBytes int) error {
 	reported, revision, contact := s.Reported, s.ReportedRevision, s.LastContact
 	a.projectGet(s, c, req, r)
-	data, err := a.encodeSnapshot(s, a.opts.MaxBytes)
+	data, err := a.encodeSnapshot(s, maxBytes)
 	if errors.Is(err, ErrCapacity) && (s.ReportedRevision != revision || !s.LastContact.Equal(contact)) {
 		s.Reported = reported
 		s.ReportedRevision = revision
 		s.LastContact = contact
-		data, err = a.encodeSnapshot(s, a.opts.MaxBytes)
+		data, err = a.encodeSnapshot(s, maxBytes)
 	}
 	if err != nil {
 		return err

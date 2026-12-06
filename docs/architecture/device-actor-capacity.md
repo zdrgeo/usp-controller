@@ -46,8 +46,9 @@ when ordinary capacity is available and otherwise receive backpressure. A
 retransmission with the same already accepted message ID is still idempotent even
 when capacity is full.
 
-Validated matching responses use the hard byte limit, preserving the existing
-atomic result transition. A completion records command evidence, receipt and
+Validated responses for the command holding the dispatch slot use the hard byte
+limit. Responses for acknowledged or already completed commands use ordinary
+capacity. A completion records command evidence, receipt and
 outbox together; failure or uncertainty never causes an acknowledgement before
 commit. Normal field/correlation checks apply before priority is selected. Both
 hard bounds and backend failures still apply to all evidence.

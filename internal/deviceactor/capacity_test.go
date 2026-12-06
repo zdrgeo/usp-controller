@@ -168,3 +168,44 @@ func TestResponseByteReservePreventsNewBeginButAllowsEvidence(t *testing.T) {
 		t.Fatal("duplicate response required new space", err)
 	}
 }
+
+func TestLateAcknowledgedResponseCannotConsumeCurrentReserve(t *testing.T) {
+	a, b, f, now := executable(t)
+	for _, id := range []device.RequestID{"old", "current"} {
+		if _, err := a.EnqueueCommand(ctx, command(id, now.Add(time.Hour))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.err = errors.New("publication uncertain")
+	if err := a.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	old, err := a.GetCommand(ctx, "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.AcknowledgeUnknown(ctx, device.AcknowledgeUnknownRequest{ID: old.ID, RequestID: "review", ExpectedRevision: old.Revision, Reason: "reviewed"}); err != nil {
+		t.Fatal(err)
+	}
+	f.err = nil
+	if err := a.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	current, err := a.GetCommand(ctx, "current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.opts.MaxBytes = len(b.state) + 2048
+	a.opts.CompletionReserve.StateBytes = 1024
+	evidence := func(mid string) device.DeviceResponse {
+		msg := getObservationResponse(mid, getPathResult("Device.Test.", "Device.Test.", map[string]string{"Value": strings.Repeat("x", 1000)}))
+		return device.DeviceResponse{Identity: identity, Message: msg}
+	}
+	saves := b.saves
+	if err := a.HandleResponse(ctx, evidence(old.MessageID)); !errors.Is(err, ErrCapacity) || b.saves != saves {
+		t.Fatal("late acknowledged response consumed reserved bytes", err)
+	}
+	if err := a.HandleResponse(ctx, evidence(current.MessageID)); err != nil || b.saves != saves+1 {
+		t.Fatal("current response could not use reserved bytes", err)
+	}
+}

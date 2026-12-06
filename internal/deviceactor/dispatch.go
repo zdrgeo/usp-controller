@@ -352,6 +352,10 @@ func (a *Actor) HandleResponse(ctx context.Context, r device.DeviceResponse) err
 			}
 			return ErrConflict
 		}
+		maxBytes := a.opts.MaxBytes
+		if !holdsDispatchSlot(c) {
+			maxBytes -= a.opts.CompletionReserve.StateBytes
+		}
 		state := device.CommandSucceeded
 		reason := "matching USP response received"
 		if r.Message.Header.MsgType == usp.Header_ERROR || hasFailure(r.Message.ProtoReflect()) {
@@ -377,7 +381,7 @@ func (a *Actor) HandleResponse(ctx context.Context, r device.DeviceResponse) err
 			}
 			c.Result = payload
 			s.Commands[id] = c
-			return a.save(ctx, s)
+			return a.saveWithBudget(ctx, s, maxBytes)
 		}
 		switch c.Receipt.State {
 		case device.CommandAttempting, device.CommandAwaitingResponse, device.CommandUnknown:
@@ -391,7 +395,7 @@ func (a *Actor) HandleResponse(ctx context.Context, r device.DeviceResponse) err
 		c.Result = payload
 		a.markMutationOutcome(s, &c, req)
 		s.Commands[id] = c
-		return a.saveGetResponse(ctx, s, c, req, r)
+		return a.saveGetResponse(ctx, s, c, req, r, maxBytes)
 	}
 	return ErrNotFound
 }
