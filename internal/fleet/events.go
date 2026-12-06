@@ -10,7 +10,6 @@ import (
 	"example.com/usp-controller/internal/device"
 	"example.com/usp-controller/internal/deviceactor"
 	"example.com/usp-controller/internal/pb/usp"
-	"example.com/usp-controller/internal/protocol"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -29,7 +28,7 @@ type envelope struct {
 // snapshots. Epochs are random per event, so sequence comparisons across epochs
 // cannot safely resolve ordering or actor-state restoration.
 func (p *Projection) Ingest(body []byte) error {
-	if len(body) > 2*protocol.MaxRecord {
+	if len(body) > deviceactor.MaxEventEnvelopeBytes {
 		return ErrInvalid
 	}
 	var e envelope

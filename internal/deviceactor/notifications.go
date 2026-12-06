@@ -26,6 +26,10 @@ type storedEvent struct {
 	Payload    []byte
 }
 
+func (e storedEvent) envelope(id device.DeviceIdentity, msg *usp.Msg) device.DeviceEvent {
+	return device.DeviceEvent{Identity: id, Epoch: e.Epoch, Sequence: e.Sequence, SchemaVersion: "1", ReceivedAt: e.ReceivedAt, Message: msg}
+}
+
 // NewWithEvents enables the canary notification/export path. New remains dormant.
 func NewWithEvents(id device.DeviceIdentity, b Backend, o Options, t device.DeviceTransport, p device.DeviceEventPublisher) (*Actor, error) {
 	if p == nil {
@@ -237,7 +241,12 @@ func (a *Actor) HandleNotify(ctx context.Context, r device.DeviceNotification) (
 		return zero, err
 	}
 	s.EventSequence++
-	s.Outbox = append(s.Outbox, storedEvent{Epoch: hex.EncodeToString(epoch), Sequence: s.EventSequence, ReceivedAt: r.ReceivedAt.UTC(), Payload: payload})
+	event := storedEvent{Epoch: hex.EncodeToString(epoch), Sequence: s.EventSequence, ReceivedAt: r.ReceivedAt.UTC(), Payload: payload}
+	// Protobuf strings can expand substantially when escaped for JSON delivery.
+	if _, err = encodeEventEnvelope(event.envelope(a.id, msg)); err != nil {
+		return zero, err
+	}
+	s.Outbox = append(s.Outbox, event)
 	if err = a.saveNotification(ctx, s, completionPriority); err != nil {
 		return zero, err
 	}
@@ -267,7 +276,7 @@ func (a *Actor) exportBatch(ctx context.Context, s *snapshot) (handoffFailed boo
 		if exportErr = proto.Unmarshal(e.Payload, msg); exportErr != nil {
 			break
 		}
-		exportErr = a.publisher.Publish(publishCtx, device.DeviceEvent{Identity: a.id, Epoch: e.Epoch, Sequence: e.Sequence, SchemaVersion: "1", ReceivedAt: e.ReceivedAt, Message: msg})
+		exportErr = a.publisher.Publish(publishCtx, e.envelope(a.id, msg))
 		if exportErr != nil {
 			handoffFailed = true
 			break

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"example.com/usp-controller/internal/device"
+	"example.com/usp-controller/internal/protocol"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -19,10 +20,13 @@ import (
 // component for this contract. The outer envelope is stable on every retry.
 type DaprEventPublisher struct{ Endpoint, Token, Pubsub, Topic string }
 
-func (p *DaprEventPublisher) Publish(ctx context.Context, e device.DeviceEvent) error {
+// MaxEventEnvelopeBytes bounds the raw JSON shared by the publisher and fleet consumer.
+const MaxEventEnvelopeBytes = 2 * protocol.MaxRecord
+
+func encodeEventEnvelope(e device.DeviceEvent) ([]byte, error) {
 	message, err := protojson.Marshal(e.Message)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	body, err := json.Marshal(struct {
 		ActorID       string                `json:"actor_id"`
@@ -33,6 +37,17 @@ func (p *DaprEventPublisher) Publish(ctx context.Context, e device.DeviceEvent) 
 		ReceivedAt    time.Time             `json:"received_at"`
 		Message       json.RawMessage       `json:"message"`
 	}{ActorID(e.Identity), e.Identity, e.Epoch, e.Sequence, e.SchemaVersion, e.ReceivedAt, message})
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > MaxEventEnvelopeBytes {
+		return nil, ErrCapacity
+	}
+	return body, nil
+}
+
+func (p *DaprEventPublisher) Publish(ctx context.Context, e device.DeviceEvent) error {
+	body, err := encodeEventEnvelope(e)
 	if err != nil {
 		return err
 	}
