@@ -56,7 +56,6 @@ func run() error {
 	}
 	c := controller.New(cfg.EndpointID, agents, transport, j, cfg.MaxPending)
 	var requester api.Requester = c
-	var receive mqtt.Receiver = c.Receive
 	var actorRuntime *canary.Runtime
 	var stopReminderRepair context.CancelFunc
 	var callback *http.Server
@@ -99,7 +98,6 @@ func run() error {
 		defer callback.Close()
 		go func() { serverErrors <- callback.Serve(listener) }()
 		requester = actorRuntime
-		receive = actorRuntime.Receive
 		// Repair reminders through Dapr, with bounded workers and joined shutdown.
 		repairCtx, stopRepair := context.WithCancel(ctx)
 		stopReminderRepair = stopRepair
@@ -128,7 +126,12 @@ func run() error {
 			}
 		}()
 	}
-	if err := transport.Start(ctx, receive); err != nil {
+	if actorRuntime != nil {
+		err = transport.StartWithReceiveTime(ctx, actorRuntime.ReceiveAt)
+	} else {
+		err = transport.Start(ctx, c.Receive)
+	}
+	if err != nil {
 		return err
 	}
 	timeout := time.Duration(cfg.RequestTimeoutSeconds) * time.Second

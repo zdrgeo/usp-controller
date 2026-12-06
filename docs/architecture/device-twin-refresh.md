@@ -57,8 +57,8 @@ Inspect the original command before choosing a new ID. A new explicit
 refresh consumes another retained command/receipt and can hit bounded capacity;
 there is no pruning, periodic polling or automatic retry of uncertain reads.
 
-Controller ingress timestamps notifications and responses before routing to the
-actor. Older internal callers can omit that field and use callback time. Replica
+The MQTT receive path timestamps notifications and responses before placing
+them in the controller work queue. Actor routing carries that timestamp. Older internal callers can omit that field and use callback time. Replica
 clocks must agree for observations to pass receive-time validation. Deploy updated
 callback hosts before ingress sends the timestamp field. Correlated results use the existing [Get projection](device-get-observations.md)
 and [mutation barrier](device-observation-barrier.md), including exact scope/type

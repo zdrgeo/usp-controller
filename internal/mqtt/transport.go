@@ -22,9 +22,11 @@ import (
 )
 
 type Receiver func(context.Context, []byte, string, string) error
+type TimedReceiver func(context.Context, []byte, string, string, time.Time) error
 type incoming struct {
 	payload       []byte
 	reply, sender string
+	receivedAt    time.Time
 }
 type Transport struct {
 	cfg        config.Config
@@ -55,6 +57,12 @@ func (t *Transport) fail(err error) {
 }
 
 func (t *Transport) Start(ctx context.Context, receive Receiver) error {
+	return t.StartWithReceiveTime(ctx, func(ctx context.Context, payload []byte, reply, sender string, _ time.Time) error {
+		return receive(ctx, payload, reply, sender)
+	})
+}
+
+func (t *Transport) StartWithReceiveTime(ctx context.Context, receive TimedReceiver) error {
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
 	if t.cfg.CAFile != "" {
 		b, err := os.ReadFile(t.cfg.CAFile)
@@ -89,7 +97,7 @@ func (t *Transport) Start(ctx context.Context, receive Receiver) error {
 				return
 			case m := <-queue:
 				callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				if err := receive(callCtx, m.payload, m.reply, m.sender); err != nil {
+				if err := receive(callCtx, m.payload, m.reply, m.sender, m.receivedAt); err != nil {
 					slog.Warn("USP record rejected", "agent", m.sender, "error", err)
 				}
 				cancel()
@@ -143,7 +151,7 @@ func (t *Transport) Start(ctx context.Context, receive Receiver) error {
 				if !ok || p.Retain || len(p.Payload) > protocol.MaxRecord || p.Properties == nil || (p.Properties.ContentType != "usp.msg" && p.Properties.ContentType != "application/vnd.bbf.usp.msg") {
 					return true, nil
 				}
-				m := incoming{payload: append([]byte(nil), p.Payload...), reply: p.Properties.ResponseTopic, sender: sender}
+				m := incoming{receivedAt: time.Now().UTC(), payload: append([]byte(nil), p.Payload...), reply: p.Properties.ResponseTopic, sender: sender}
 				select {
 				case queue <- m:
 				case <-ctx.Done():

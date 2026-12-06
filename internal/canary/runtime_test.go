@@ -298,7 +298,8 @@ func TestCanaryAsyncEndToEnd(t *testing.T) {
 	mu.Lock()
 	failSave = false
 	mu.Unlock()
-	if err = runtime.Receive(ctx, wire, "device/topic", "device"); err != nil || journal.count != 0 {
+	arrival := time.Now().UTC().Add(-time.Second)
+	if err = runtime.ReceiveAt(ctx, wire, "device/topic", "device", arrival); err != nil || journal.count != 0 {
 		t.Fatal("actor notification route", err)
 	}
 	if len(mqtt.sends) != 2 {
@@ -312,7 +313,7 @@ func TestCanaryAsyncEndToEnd(t *testing.T) {
 	mu.Lock()
 	routedAt := notifyRoutedAt
 	mu.Unlock()
-	if arrived := twin.Reported["Device.X"].ReceivedAt; !arrived.Before(routedAt) {
+	if arrived := twin.Reported["Device.X"].ReceivedAt; !arrived.Equal(arrival) || !arrived.Before(routedAt) {
 		t.Fatal("notification was timestamped after actor routing", arrived, routedAt)
 	}
 	secondNotify := proto.Clone(notify).(*usp.Msg)

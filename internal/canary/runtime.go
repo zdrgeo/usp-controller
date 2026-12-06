@@ -178,11 +178,14 @@ func (r *Runtime) Request(ctx context.Context, id string, req *usp.Request) (*us
 	return r.legacy.Request(ctx, id, req)
 }
 func (r *Runtime) Receive(ctx context.Context, payload []byte, reply, sender string) error {
+	return r.ReceiveAt(ctx, payload, reply, sender, time.Now().UTC())
+}
+
+func (r *Runtime) ReceiveAt(ctx context.Context, payload []byte, reply, sender string, receivedAt time.Time) error {
 	identity, selected := r.Devices[sender]
 	if !selected {
 		return r.legacy.Receive(ctx, payload, reply, sender)
 	}
-	receivedAt := time.Now().UTC()
 	inbound, err := protocol.Decode(payload, reply, sender, r.controllerID, r.routes)
 	if err != nil {
 		return err
