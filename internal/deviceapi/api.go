@@ -88,8 +88,7 @@ func Handler(next http.Handler, invoker Invoker, devices map[string]device.Devic
 			failure(w, err)
 			return
 		}
-		w.Header().Set("Location", "/v2/devices/"+url.PathEscape(id.AgentID)+"/commands/"+url.PathEscape(string(input.RequestID)))
-		output(w, 202, b)
+		commandAccepted(w, id, input.RequestID, b)
 	}))
 	mux.HandleFunc("GET /v2/devices/{device}/events", auth(func(w http.ResponseWriter, r *http.Request, id device.DeviceIdentity) {
 		values, err := url.ParseQuery(r.URL.RawQuery)
@@ -266,9 +265,7 @@ func Handler(next http.Handler, invoker Invoker, devices map[string]device.Devic
 				failure(w, err)
 				return
 			}
-			w.Header().Set("Location", "/v2/devices/"+url.PathEscape(id.AgentID)+"/commands/"+url.PathEscape(string(input.RequestID)))
-			w.Header().Set("Cache-Control", "no-store")
-			output(w, 202, b)
+			commandAccepted(w, id, input.RequestID, b)
 		}))
 		mux.HandleFunc("GET /v2/devices/{device}/twin", auth(func(w http.ResponseWriter, r *http.Request, id device.DeviceIdentity) {
 			b, err := invoker.Invoke(r.Context(), id, "GetTwin", nil)
@@ -343,6 +340,17 @@ func output(w http.ResponseWriter, status int, b []byte) {
 	w.WriteHeader(status)
 	_, _ = w.Write(b)
 }
+func commandAccepted(w http.ResponseWriter, id device.DeviceIdentity, requestID device.RequestID, body json.RawMessage) {
+	var receipt deviceactor.CommandOutput
+	if err := json.Unmarshal(body, &receipt); err != nil || receipt.RequestID != requestID ||
+		receipt.Revision == 0 || receipt.State == "" || !deviceactor.ValidCommandFilter(receipt.State) {
+		failure(w, errors.New("invalid actor command receipt"))
+		return
+	}
+	w.Header().Set("Location", "/v2/devices/"+url.PathEscape(id.AgentID)+"/commands/"+url.PathEscape(string(requestID)))
+	output(w, http.StatusAccepted, body)
+}
+
 func failureStatus(err error) int {
 	switch {
 	case errors.Is(err, deviceactor.ErrInvalid):

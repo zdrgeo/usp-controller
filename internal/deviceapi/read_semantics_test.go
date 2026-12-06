@@ -73,3 +73,25 @@ func TestActorReadsNeverDescribeWritesOrCacheMutableEvidence(t *testing.T) {
 		t.Fatal("mutation uncertainty guidance changed", w.Code, w.Body.String())
 	}
 }
+
+func TestMissingCommandReceiptDoesNotReturnAccepted(t *testing.T) {
+	token := strings.Repeat("x", 32)
+	invoker := &readSemanticsInvoker{}
+	h := Handler(http.NotFoundHandler(), invoker, map[string]device.DeviceIdentity{
+		"device": {Tenant: "t", ControllerID: "c", AgentID: "device"},
+	}, token, Options{TwinEnabled: true, SiteID: "site"})
+	for _, tc := range []struct{ path, method, extra string }{
+		{"commands", "EnqueueCommand", `,"request":{"get":{"paramPaths":["Device.Test.Value"]}}`},
+		{"twin/refresh", "RefreshTwin", ""},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/v2/devices/device/"+tc.path,
+			strings.NewReader(`{"request_id":"read","deadline":"2030-01-01T00:00:00Z"`+tc.extra+`}`))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Location") != "" ||
+			invoker.method != tc.method || !strings.Contains(w.Body.String(), "admission may have committed") {
+			t.Fatal("missing actor receipt was reported as accepted", tc.path, w.Code, w.Body.String())
+		}
+	}
+}
