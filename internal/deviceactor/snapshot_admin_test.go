@@ -384,3 +384,21 @@ func TestRestoreDispatchPreservesQueueOrder(t *testing.T) {
 		t.Fatal("restore allowed queued commands to change order", err)
 	}
 }
+
+func TestRestoreDispatchPreservesExecutionPause(t *testing.T) {
+	a, b, _, now := executable(t)
+	if _, err := a.EnqueueCommand(ctx, command("read", now.Add(time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	beforePause := append([]byte(nil), b.state...)
+	if _, err := a.SetExecution(ctx, device.SetExecutionRequest{RequestID: "pause", Paused: true, Reason: "maintenance"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRestoreDispatch(beforePause, b.state); !errors.Is(err, ErrConflict) ||
+		!strings.Contains(err.Error(), "replace the live execution control decision") {
+		t.Fatal("restore allowed a backup to reopen paused execution", err)
+	}
+	if err := validateRestoreDispatch(b.state, b.state); err != nil {
+		t.Fatal("restore rejected its current pause decision", err)
+	}
+}

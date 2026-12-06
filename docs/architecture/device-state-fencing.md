@@ -168,6 +168,9 @@ reach again. A backup preserves recorded command attempt evidence, including res
 completion results and acknowledgements, together with the corresponding
 receipts. A backup cannot introduce an attempt absent from the live snapshot.
 The attempt sequence and observation invalidation cutoff stay monotonic.
+The backup must match the live execution pause or resume decision and its receipt
+history. To quiesce an otherwise compatible backup before restore, drain workers
+externally so the execution control revision stays the same.
 Restoring desired state can still affect later reconciliation decisions.
 
 Run the isolated live Redis migration, managed restore, and etcd cutover drills with

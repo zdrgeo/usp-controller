@@ -109,6 +109,23 @@ func validateRestoreDispatch(backup, live []byte) error {
 	if err := json.Unmarshal(live, &current); err != nil {
 		return err
 	}
+	// Schema versions before execution control implicitly started unpaused.
+	restoredExecution := device.ExecutionState{}
+	if restored.Execution != nil {
+		restoredExecution = *restored.Execution
+	}
+	currentExecution := device.ExecutionState{}
+	if current.Execution != nil {
+		currentExecution = *current.Execution
+	}
+	if !reflect.DeepEqual(restoredExecution, currentExecution) {
+		return fmt.Errorf("%w: backup would replace the live execution control decision", ErrConflict)
+	}
+	for id, receipt := range current.Receipts {
+		if receipt.Kind == "execution_control" && restored.Receipts[id] != receipt {
+			return fmt.Errorf("%w: backup would replace a live execution control receipt", ErrConflict)
+		}
+	}
 	for id, command := range current.Commands {
 		if holdsDispatchSlot(command) &&
 			(!reflect.DeepEqual(restored.Commands[id], command) || restored.Receipts[id] != current.Receipts[id]) {
