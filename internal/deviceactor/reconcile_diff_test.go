@@ -29,7 +29,7 @@ func TestQueuedReconcileRechecksUnchangedPathFreshness(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request, _ := a.planReconciliation(s)
+			request, _ := a.planReconciliation(s, a.opts.Now())
 			if request == nil || len(request.GetSet().UpdateObjs[0].ParamSettings) != 1 {
 				t.Fatal("fixture must omit already-converged path", request)
 			}
@@ -163,7 +163,7 @@ func TestPreviouslyQueuedOversizedGeneratedReadUnblocksFIFO(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, _ := a.planObservation(s)
+	req, _ := a.planObservation(s, a.opts.Now())
 	payload, err := proto.Marshal(req)
 	if err != nil {
 		t.Fatal(err)
@@ -196,5 +196,27 @@ func TestPreviouslyQueuedOversizedGeneratedReadUnblocksFIFO(t *testing.T) {
 	}
 	if err := a.Tick(ctx); err != nil || len(sender.calls) != 1 {
 		t.Fatal("explicit command did not progress on the next turn", err)
+	}
+}
+
+func TestStatusSamplesEligibilityAndCoverageAtSameTime(t *testing.T) {
+	a, _, _, now := managedActor(t)
+	observe(t, a, "observed", *now, "old")
+	if _, err := a.SetDesired(ctx, desired("desired", 0)); err != nil {
+		t.Fatal(err)
+	}
+	expiry := now.Add(a.opts.Freshness)
+	calls := 0
+	a.opts.Now = func() time.Time {
+		calls++
+		if calls == 1 {
+			return expiry.Add(-time.Nanosecond)
+		}
+		return expiry
+	}
+	status, err := a.GetStatus(ctx)
+	if err != nil || status.Reconciliation != "eligible" || status.Convergence != "pending" ||
+		status.ObservationCoverage == nil || status.ObservationCoverage.Fresh != 1 {
+		t.Fatal("status mixed observation samples across expiry", status, err)
 	}
 }

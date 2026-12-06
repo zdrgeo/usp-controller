@@ -29,7 +29,7 @@ func validGeneratedGet(req *usp.Request) bool {
 
 // One bounded bootstrap read per desired revision, never a polling/retry loop.
 // Reconciliation itself still requires fresh, typed observations for all paths.
-func (a *Actor) planObservation(s *snapshot) (*usp.Request, string) {
+func (a *Actor) planObservation(s *snapshot, now time.Time) (*usp.Request, string) {
 	p := a.opts.Policy
 	if p == nil || !p.ReadBeforeReconcile || !p.ObserveGetResponses || !p.Reconcile {
 		return nil, "waiting_observation"
@@ -57,7 +57,7 @@ func (a *Actor) planObservation(s *snapshot) (*usp.Request, string) {
 			return nil, "policy_blocked"
 		}
 		got, ok := s.Reported[path]
-		if !ok || !observationFresh(s, got, a.opts.Now()) || !p.Allows(path, got.Value, false) {
+		if !ok || !observationFresh(s, got, now) || !p.Allows(path, got.Value, false) {
 			paths = append(paths, path)
 		}
 	}

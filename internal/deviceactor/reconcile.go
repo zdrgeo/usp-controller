@@ -49,7 +49,7 @@ func (a *Actor) currentReconciliation(s *snapshot, c storedCommand, now time.Tim
 // planReconciliation requires a fresh observation for every managed desired path.
 // A revision gets at most one generated command, even after failure, expiry or
 // later drift. A new operator revision is required to authorize another attempt.
-func (a *Actor) planReconciliation(s *snapshot) (*usp.Request, string) {
+func (a *Actor) planReconciliation(s *snapshot, now time.Time) (*usp.Request, string) {
 	if a.opts.Policy == nil || !a.opts.Policy.Reconcile {
 		return nil, "disabled"
 	}
@@ -71,7 +71,7 @@ func (a *Actor) planReconciliation(s *snapshot) (*usp.Request, string) {
 	if recorded {
 		return nil, "attempt_recorded"
 	}
-	return a.reconciliationDiff(s, a.opts.Now())
+	return a.reconciliationDiff(s, now)
 }
 
 // Planning and both dispatch checks use one deterministic diff at one clock
@@ -121,14 +121,15 @@ func (a *Actor) reconciliationDiff(s *snapshot, now time.Time) (*usp.Request, st
 	return &usp.Request{ReqType: &usp.Request_Set{Set: set}}, "eligible"
 }
 func (a *Actor) scheduleReconciliation(ctx context.Context, s *snapshot) error {
-	req, reason := a.planReconciliation(s)
+	now := a.opts.Now().UTC()
+	req, reason := a.planReconciliation(s, now)
 	observation, verification := false, false
 	if req == nil && reason == "waiting_observation" {
-		req, _ = a.planObservation(s)
+		req, _ = a.planObservation(s, now)
 		observation = req != nil
 	}
 	if req == nil && reason == "attempt_recorded" {
-		req, _ = a.planVerification(s)
+		req, _ = a.planVerification(s, now)
 		verification = req != nil
 	}
 	if req == nil {
@@ -223,12 +224,12 @@ func (a *Actor) GetStatus(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	_, reason := a.planReconciliation(s)
+	_, reason := a.planReconciliation(s, now)
 	if reason == "waiting_observation" {
-		_, reason = a.planObservation(s)
+		_, reason = a.planObservation(s, now)
 	}
 	if reason == "attempt_recorded" {
-		_, reason = a.planVerification(s)
+		_, reason = a.planVerification(s, now)
 	}
 	b, err := json.Marshal(s)
 	if err != nil {

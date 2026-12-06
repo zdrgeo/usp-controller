@@ -296,7 +296,7 @@ func TestReconcileGroupsObjectsAndRechecksAfterExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := a.load(ctx)
-	request, _ := a.planReconciliation(s)
+	request, _ := a.planReconciliation(s, a.opts.Now())
 	objs := request.GetSet().UpdateObjs
 	if len(objs) != 2 || objs[0].ObjPath != "Device.Test." || len(objs[0].ParamSettings) != 2 || objs[1].ObjPath != "Device.Test.B." {
 		t.Fatal(objs)

@@ -42,11 +42,11 @@ func (a *Actor) verificationPaths(s *snapshot, now time.Time) ([]string, string)
 	return paths, "verification_eligible"
 }
 
-func (a *Actor) planVerification(s *snapshot) (*usp.Request, string) {
+func (a *Actor) planVerification(s *snapshot, now time.Time) (*usp.Request, string) {
 	if s.Execution.Paused {
 		return nil, "paused"
 	}
-	paths, reason := a.verificationPaths(s, a.opts.Now())
+	paths, reason := a.verificationPaths(s, now)
 	if paths == nil {
 		return nil, reason
 	}
