@@ -79,6 +79,12 @@ func TestTwinAPIAuthSiteCASAndStatus(t *testing.T) {
 	if invoker.calls != 0 {
 		t.Fatal("invoked before auth/site/allowlist validation")
 	}
+	for _, revision := range []string{"", `"expected_revision":null,`} {
+		malformed := strings.Replace(body, `"expected_revision":0,`, revision, 1)
+		if w := call(h, "PATCH", "/v2/devices/device/desired", malformed, token, "site-a"); w.Code != 400 || invoker.calls != 0 {
+			t.Fatal("implicit initial revision reached actor admission", w.Code, w.Body.String())
+		}
+	}
 	statusRead := call(h, "GET", "/v2/devices/device/status", "", token, "site-a")
 	var policyStatus deviceactor.Status
 	if err := json.Unmarshal(statusRead.Body.Bytes(), &policyStatus); err != nil || statusRead.Code != 200 || !deviceactor.ValidTwinPolicyFingerprint(policyStatus.TwinPolicyFingerprint) {

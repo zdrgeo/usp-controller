@@ -29,7 +29,7 @@ type Options struct {
 type DesiredInput struct {
 	ExpectedPolicyFingerprint string                           `json:"expected_policy_fingerprint,omitempty"`
 	RequestID                 device.RequestID                 `json:"request_id"`
-	ExpectedRevision          uint64                           `json:"expected_revision"`
+	ExpectedRevision          *uint64                          `json:"expected_revision"`
 	Values                    map[string]device.ParameterValue `json:"values"`
 	Remove                    []string                         `json:"remove"`
 }
@@ -287,7 +287,11 @@ func Handler(next http.Handler, invoker Invoker, devices map[string]device.Devic
 				http.Error(w, "invalid or reserved request ID", 400)
 				return
 			}
-			b, err := invoker.Invoke(r.Context(), id, "SetDesired", device.SetDesiredRequest{ExpectedPolicyFingerprint: input.ExpectedPolicyFingerprint, ID: input.RequestID, ExpectedRevision: input.ExpectedRevision, Values: input.Values, Remove: input.Remove})
+			if input.ExpectedRevision == nil {
+				http.Error(w, "expected_revision is required", http.StatusBadRequest)
+				return
+			}
+			b, err := invoker.Invoke(r.Context(), id, "SetDesired", device.SetDesiredRequest{ExpectedPolicyFingerprint: input.ExpectedPolicyFingerprint, ID: input.RequestID, ExpectedRevision: *input.ExpectedRevision, Values: input.Values, Remove: input.Remove})
 			if err != nil {
 				failure(w, err)
 				return
