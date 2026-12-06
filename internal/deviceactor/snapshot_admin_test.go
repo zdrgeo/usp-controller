@@ -205,6 +205,32 @@ func TestSnapshotAdministration(t *testing.T) {
 	if e != nil || retained.State != device.CommandCancelled {
 		t.Fatal("rejected restore changed command state", e)
 	}
+	sender := &fakeSender{ready: true}
+	executing, e := NewExecuting(identity, b, DefaultOptions(), sender)
+	if e != nil {
+		t.Fatal(e)
+	}
+	second := command("unresolved", time.Now().Add(time.Hour))
+	if _, e = executing.EnqueueCommand(ctx, second); e != nil {
+		t.Fatal(e)
+	}
+	if e = executing.Tick(ctx); e != nil || len(sender.calls) != 1 {
+		t.Fatal("fixture did not dispatch an unresolved command", e)
+	}
+	unresolved, current, e := b.ExportSnapshot(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = b.RestoreSnapshot(ctx, backup, current); !errors.Is(e, ErrConflict) {
+		t.Fatal("restore erased unresolved dispatch barrier", e)
+	}
+	if e = b.RestoreSnapshot(ctx, unresolved, current); e != nil {
+		t.Fatal("restore rejected the identical unresolved attempt", e)
+	}
+	_, current, e = b.ExportSnapshot(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
 	mu.Lock()
 	state = nil
 	legacy = backup.Snapshot

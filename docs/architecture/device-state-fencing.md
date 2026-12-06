@@ -159,8 +159,9 @@ Managed restore checks each queued command in the backup against the live
 snapshot identified by the supplied ETag. Its command receipt, payload, deadline
 and generated provenance must match live queued intent with no recorded attempt.
 A missing, cancelled or attempted live command causes a conflict before the
-restore writes anything. This check covers queued commands already in the
-backup. Restoring desired state can still affect later reconciliation decisions.
+restore writes anything. The guard also preserves any command currently holding
+the dispatch slot, including an unacknowledged unknown outcome. Its command and
+receipt must match the backup. Restoring desired state can still affect later reconciliation decisions.
 
 Run the isolated live migration and managed restore drill with
 `USP_TEST_DAPR=restore go test ./internal/integration -run '^TestLiveDapr$' -count=1`.

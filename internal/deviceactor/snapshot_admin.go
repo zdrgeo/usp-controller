@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 
 	"example.com/usp-controller/internal/device"
 )
@@ -90,7 +91,7 @@ func (b *FencedDaprBackend) RestoreSnapshot(ctx context.Context, backup Snapshot
 		b.etag = ""
 		return ErrConflict
 	}
-	if err := validateRestoreQueue(data, live); err != nil {
+	if err := validateRestoreDispatch(data, live); err != nil {
 		b.loaded = false
 		b.etag = ""
 		return err
@@ -98,18 +99,21 @@ func (b *FencedDaprBackend) RestoreSnapshot(ctx context.Context, backup Snapshot
 	return b.commit(ctx, data, expectedETag)
 }
 
-// A storage version fences concurrent writers. Compare queued intent with the
-// protected live snapshot to prevent a backup from resurrecting an old command.
-func validateRestoreQueue(backup, live []byte) error {
+// A storage version fences concurrent writers. Compare dispatch state with the
+// protected live snapshot before replacing its application data.
+func validateRestoreDispatch(backup, live []byte) error {
 	var restored, current snapshot
 	if err := json.Unmarshal(backup, &restored); err != nil {
 		return err
 	}
-	if len(restored.Queue) == 0 {
-		return nil
-	}
 	if err := json.Unmarshal(live, &current); err != nil {
 		return err
+	}
+	for id, command := range current.Commands {
+		if holdsDispatchSlot(command) &&
+			(!reflect.DeepEqual(restored.Commands[id], command) || restored.Receipts[id] != current.Receipts[id]) {
+			return fmt.Errorf("%w: backup would replace an unresolved command attempt", ErrConflict)
+		}
 	}
 	liveQueue := make(map[device.RequestID]bool, len(current.Queue))
 	for _, id := range current.Queue {
