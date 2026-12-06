@@ -161,3 +161,6 @@ and generated provenance must match live queued intent with no recorded attempt.
 A missing, cancelled or attempted live command causes a conflict before the
 restore writes anything. This check covers queued commands already in the
 backup. Restoring desired state can still affect later reconciliation decisions.
+
+Run the isolated live migration and managed restore drill with
+`USP_TEST_DAPR=restore go test ./internal/integration -run '^TestLiveDapr$' -count=1`.

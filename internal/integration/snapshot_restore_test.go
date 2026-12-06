@@ -233,6 +233,25 @@ func testLiveSnapshotMigrationRestore(t *testing.T, hosts []*liveHost, redis str
 		}
 		assertSnapshot(t, load(fresh(1)), advanced)
 	})
+	t.Run("restore cannot resurrect cancelled queue intent", func(t *testing.T) {
+		writer := newActor(fresh(1))
+		if _, e := writer.CancelCommand(ctx, device.CancelCommandRequest{ID: command.ID, ExpectedRevision: queued.Revision}); e != nil {
+			t.Fatal(e)
+		}
+		admin := fresh(0)
+		before, tag, e := admin.ExportSnapshot(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e := admin.RestoreSnapshot(ctx, backup, tag); !errors.Is(e, deviceactor.ErrConflict) {
+			t.Fatalf("restore resurrected cancelled intent: %v", e)
+		}
+		after, retainedTag, e := fresh(1).ExportSnapshot(ctx)
+		if e != nil || retainedTag != tag {
+			t.Fatalf("rejected restore advanced the live version: %v", e)
+		}
+		assertSnapshot(t, after.Snapshot, before.Snapshot)
+	})
 	t.Run("missing fenced key fails closed for readers writers and restore", func(t *testing.T) {
 		survivor := fresh(0)
 		load(survivor)

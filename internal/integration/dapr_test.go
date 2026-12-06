@@ -74,8 +74,9 @@ type liveHost struct {
 // points at an existing Dapr deployment or real devices. Requires Docker Desktop
 // or Linux Docker with host-gateway support and access to the host callback ports.
 func TestLiveDapr(t *testing.T) {
-	if os.Getenv("USP_TEST_DAPR") != "1" {
-		t.Skip("set USP_TEST_DAPR=1 to run isolated live Dapr tests")
+	mode := os.Getenv("USP_TEST_DAPR")
+	if mode != "1" && mode != "restore" {
+		t.Skip("set USP_TEST_DAPR=1 for live Dapr tests or USP_TEST_DAPR=restore for managed restore only")
 	}
 	// Independent networks allow the real five-minute revision compactor drill
 	// to run alongside this fixture without extending the suite by ten minutes.
@@ -291,6 +292,10 @@ func TestLiveDapr(t *testing.T) {
 		if err = b.InitializeSnapshot(context.Background(), false); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if mode == "restore" {
+		t.Run("fenced snapshot migration and restore", func(t *testing.T) { testLiveSnapshotMigrationRestore(t, hosts, redis, id) })
+		return
 	}
 	if !t.Run("fenced snapshot compare and set", func(t *testing.T) { testLiveSnapshotCAS(t, hosts, id) }) {
 		return
