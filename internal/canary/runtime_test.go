@@ -384,3 +384,22 @@ func TestClientDoesNotFollowRedirect(t *testing.T) {
 		t.Fatal("redirect followed", err, targetCalls)
 	}
 }
+
+func TestActorPublishChecksCancellationAtMQTTBoundary(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mqtt := &mqttFake{ready: true}
+	transport := transport{mqtt: mqtt, qos: 1, available: func() bool {
+		cancel()
+		return true
+	}}
+	id := device.DeviceIdentity{Tenant: "tenant", ControllerID: "controller", AgentID: "device"}
+	msg := &usp.Msg{
+		Header: &usp.Header{MsgId: "read", MsgType: usp.Header_GET},
+		Body:   &usp.Body{MsgBody: &usp.Body_Request{Request: &usp.Request{ReqType: &usp.Request_Get{Get: &usp.Get{}}}}},
+	}
+	result, err := transport.Publish(ctx, id, device.PublishAttempt{ID: "read", MessageID: "read", Message: msg})
+	if !errors.Is(err, context.Canceled) || result.BrokerAccepted || len(mqtt.sends) != 0 {
+		t.Fatal("cancellation reached MQTT publication", result, err)
+	}
+}

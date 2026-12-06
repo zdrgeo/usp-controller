@@ -37,11 +37,17 @@ type transport struct {
 
 func (t transport) Ready() bool { return t.mqtt.Ready() && (t.available == nil || t.available()) }
 func (t transport) Publish(ctx context.Context, id device.DeviceIdentity, attempt device.PublishAttempt) (device.PublishResult, error) {
-	if !t.Ready() {
-		return device.PublishResult{}, errors.New("actor transport unavailable or draining")
+	if err := ctx.Err(); err != nil {
+		return device.PublishResult{}, err
 	}
 	b, err := protocol.Encode(id.ControllerID, id.AgentID, attempt.Message)
 	if err != nil {
+		return device.PublishResult{}, err
+	}
+	if !t.Ready() {
+		return device.PublishResult{}, errors.New("actor transport unavailable or draining")
+	}
+	if err := ctx.Err(); err != nil {
 		return device.PublishResult{}, err
 	}
 	err = t.mqtt.Publish(ctx, t.topic, b)
