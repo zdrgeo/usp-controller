@@ -97,3 +97,35 @@ func TestObservationExpiryDuringBeginSkipsGeneratedWriteHandoff(t *testing.T) {
 		t.Fatal("committed attempt was lost or replayed", recovered.State, err)
 	}
 }
+
+type deadlineRecordingSender struct {
+	*fakeSender
+	deadline time.Time
+}
+
+func (f *deadlineRecordingSender) Publish(ctx context.Context, id device.DeviceIdentity, attempt device.PublishAttempt) (device.PublishResult, error) {
+	f.deadline, _ = ctx.Deadline()
+	return f.fakeSender.Publish(ctx, id, attempt)
+}
+
+func TestGeneratedWriteTransportDeadlineIncludesUnchangedObservations(t *testing.T) {
+	a, _, f, now := managedActor(t)
+	sender := &deadlineRecordingSender{fakeSender: f}
+	a.transport = sender
+	a.opts.Policy.Paths["Device.Test.Stable"] = device.ManagedPath{Type: "string", Writable: true}
+	if _, err := a.Report(ctx, ReportRequest{ID: "stable", Identity: identity, ReceivedAt: *now, Values: map[string]device.ParameterValue{"Device.Test.Stable": value}}); err != nil {
+		t.Fatal(err)
+	}
+	expiry := now.Add(a.opts.Freshness)
+	*now = expiry.Add(-time.Second)
+	observe(t, a, "changing", *now, "old")
+	if _, err := a.SetDesired(ctx, device.SetDesiredRequest{ID: "desired", Values: map[string]device.ParameterValue{"Device.Test.Value": value, "Device.Test.Stable": value}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Tick(ctx); err != nil || len(f.calls) != 1 {
+		t.Fatal("eligible generated write did not dispatch", err)
+	}
+	if !sender.deadline.Equal(expiry) || !f.calls[0].Deadline.After(expiry) {
+		t.Fatal("transport was not bounded by the omitted observation", sender.deadline, f.calls[0].Deadline)
+	}
+}

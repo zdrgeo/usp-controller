@@ -286,10 +286,20 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	}
 	// The derived barrier still reflects the pre-begin snapshot. The durable
 	// mutation cutoff is on the command and is rebuilt on the next load.
-	if c.DesiredRevision != 0 && !a.currentReconciliation(s, c, handoffAt) {
-		return fmt.Errorf("%w: reconciliation observations expired before handoff", ErrConflict)
+	sendDeadline := c.Deadline
+	if c.DesiredRevision != 0 {
+		if !a.currentReconciliation(s, c, handoffAt) {
+			return fmt.Errorf("%w: reconciliation observations expired before handoff", ErrConflict)
+		}
+		// All desired observations, including paths omitted from the Set,
+		// contributed to eligibility. Bound transport by the earliest expiry.
+		for path := range s.Desired {
+			if until := s.Reported[path].FreshUntil; until.Before(sendDeadline) {
+				sendDeadline = until
+			}
+		}
 	}
-	sendCtx, cancel := context.WithDeadline(ctx, c.Deadline)
+	sendCtx, cancel := context.WithDeadline(ctx, sendDeadline)
 	sendCtx, stop := context.WithTimeout(sendCtx, 5*time.Second)
 	result, publishErr := a.transport.Publish(sendCtx, a.id, device.PublishAttempt{ID: c.MessageID, MessageID: c.MessageID, Message: msg, Deadline: c.Deadline})
 	stop()
