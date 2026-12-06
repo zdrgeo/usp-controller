@@ -114,6 +114,14 @@ func validateRestoreDispatch(backup, live []byte) error {
 			(!reflect.DeepEqual(restored.Commands[id], command) || restored.Receipts[id] != current.Receipts[id]) {
 			return fmt.Errorf("%w: backup would replace an unresolved command attempt", ErrConflict)
 		}
+		// A restored revision can run now or be reached again by new desired
+		// mutations. Preserve generated-write decisions at both boundaries.
+		if command.DesiredRevision != 0 && command.DesiredRevision >= restored.DesiredRevision {
+			if restored.Commands[id].DesiredRevision != command.DesiredRevision ||
+				restored.Receipts[id] != current.Receipts[id] {
+				return fmt.Errorf("%w: backup would forget a generated write for its desired revision", ErrConflict)
+			}
+		}
 	}
 	liveQueue := make(map[device.RequestID]bool, len(current.Queue))
 	for _, id := range current.Queue {

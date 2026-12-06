@@ -161,7 +161,9 @@ and generated provenance must match live queued intent with no recorded attempt.
 A missing, cancelled or attempted live command causes a conflict before the
 restore writes anything. The guard also preserves any command currently holding
 the dispatch slot, including an unacknowledged unknown outcome. Its command and
-receipt must match the backup. Restoring desired state can still affect later reconciliation decisions.
+receipt must match the backup. The backup must also retain the recorded generated
+write for any desired revision it would reactivate or allow new mutations to
+reach again. Restoring desired state can still affect later reconciliation decisions.
 
 Run the isolated live migration and managed restore drill with
 `USP_TEST_DAPR=restore go test ./internal/integration -run '^TestLiveDapr$' -count=1`.

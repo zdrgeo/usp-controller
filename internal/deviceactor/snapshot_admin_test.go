@@ -252,3 +252,36 @@ func TestSnapshotAdministration(t *testing.T) {
 		t.Fatal("missing-state check submitted a write")
 	}
 }
+
+func TestRestoreDispatchPreservesGeneratedWriteDecision(t *testing.T) {
+	a, b, _, now := managedActor(t)
+	observe(t, a, "observed", *now, "old")
+	earlier := append([]byte(nil), b.state...)
+	if _, err := a.SetDesired(ctx, desired("desired", 0)); err != nil {
+		t.Fatal(err)
+	}
+	stale := append([]byte(nil), b.state...)
+	if err := a.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := a.GetCommand(ctx, "reconcile-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.HandleResponse(ctx, device.DeviceResponse{Identity: identity, Message: setResponse(cmd.MessageID)}); err != nil {
+		t.Fatal(err)
+	}
+	settled, err := a.GetCommand(ctx, cmd.ID)
+	if err != nil || settled.State != device.CommandSucceeded {
+		t.Fatal("fixture generated command did not settle", settled.State, err)
+	}
+	for _, backup := range [][]byte{earlier, stale} {
+		if err := validateRestoreDispatch(backup, b.state); !errors.Is(err, ErrConflict) ||
+			!strings.Contains(err.Error(), "forget a generated write") {
+			t.Fatal("restore allowed a desired revision to generate another write", err)
+		}
+	}
+	if err := validateRestoreDispatch(b.state, b.state); err != nil {
+		t.Fatal("restore rejected retained generated write evidence", err)
+	}
+}
