@@ -383,7 +383,7 @@ func TestRestoredCommandCorrelationRejectsAmbiguousIdentity(t *testing.T) {
 	}
 	for i, id := range []device.RequestID{"first", "second"} {
 		c := s.Commands[id]
-		c.Receipt.State = device.CommandAwaitingResponse
+		c.Receipt.State = device.CommandSucceeded
 		c.MessageID = string(id)
 		c.OperationKey = string(id)
 		c.AttemptSequence = uint64(i + 1)
@@ -450,5 +450,35 @@ func TestLateOperateAcceptancePreservesAcknowledgedQueueRelease(t *testing.T) {
 	}
 	if err := a.Tick(ctx); err != nil || len(sender.calls) != 2 || sender.calls[1].Message.GetBody().GetRequest().GetGet() == nil {
 		t.Fatal("late acceptance blocked the queue or replayed the operation", err)
+	}
+}
+
+func TestRestoredCommandsCannotBothHoldDispatchSlot(t *testing.T) {
+	a, b, sender, now := executable(t)
+	for _, id := range []device.RequestID{"first", "second"} {
+		if _, err := a.EnqueueCommand(ctx, command(id, now.Add(time.Minute))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := a.load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range s.Queue {
+		c := s.Commands[id]
+		c.Receipt.State = device.CommandAwaitingResponse
+		c.MessageID = string(id)
+		c.AttemptSequence = uint64(i + 1)
+		c.AttemptedAt = *now
+		s.Commands[id] = c
+	}
+	s.AttemptSequence = 2
+	s.Queue = nil
+	if err := a.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	saves := b.saves
+	if err := a.Tick(ctx); err == nil || !strings.Contains(err.Error(), "multiple commands hold the dispatch slot") || b.saves != saves || len(sender.calls) != 0 {
+		t.Fatal("snapshot with conflicting dispatch ownership was accepted", err)
 	}
 }

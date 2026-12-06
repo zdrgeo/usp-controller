@@ -199,10 +199,17 @@ func (a *Actor) load(ctx context.Context) (*snapshot, error) {
 	acknowledged := map[device.RequestID]bool{}
 	messageIDs := map[string]bool{}
 	operationKeys := map[string]bool{}
+	dispatchSlotHeld := false
 	for id, c := range s.Commands {
 		r, ok := s.Receipts[id]
 		if !ok || r.Kind != "command" || c.Receipt.ID != id || c.Receipt.Revision == 0 || c.Deadline.IsZero() {
 			return nil, fmt.Errorf("inconsistent command state")
+		}
+		if holdsDispatchSlot(c) {
+			if dispatchSlotHeld {
+				return nil, fmt.Errorf("multiple commands hold the dispatch slot")
+			}
+			dispatchSlotHeld = true
 		}
 		if c.MessageID != "" {
 			if messageIDs[c.MessageID] {

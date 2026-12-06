@@ -75,6 +75,18 @@ func (a *Actor) cancelUndispatchable(ctx context.Context, s *snapshot, c storedC
 	return a.save(ctx, s)
 }
 
+// Acknowledged Operate history may await completion alongside a newer attempt.
+func holdsDispatchSlot(c storedCommand) bool {
+	switch c.Receipt.State {
+	case device.CommandAttempting, device.CommandAwaitingResponse:
+		return true
+	case device.CommandAwaitingCompletion, device.CommandUnknown:
+		return c.UnknownAcknowledgement == nil
+	default:
+		return false
+	}
+}
+
 func transition(c *storedCommand, state device.CommandState, reason string) error {
 	if c.Receipt.Revision == math.MaxUint64 {
 		return ErrCapacity
@@ -145,10 +157,7 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 		return nil
 	}
 	for _, c := range s.Commands {
-		// A late Operate acceptance can advance acknowledged history to
-		// awaiting completion without reopening its dispatch barrier.
-		if blocksUnknown(c) || c.Receipt.State == device.CommandAwaitingResponse ||
-			(c.Receipt.State == device.CommandAwaitingCompletion && c.UnknownAcknowledgement == nil) {
+		if holdsDispatchSlot(c) {
 			return nil
 		}
 	}
