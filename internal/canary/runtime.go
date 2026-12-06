@@ -4,6 +4,7 @@ package canary
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -199,8 +200,13 @@ func (r *Runtime) ReceiveAt(ctx context.Context, payload []byte, reply, sender s
 		return err
 	}
 	if inbound.Message.Header.MsgType == usp.Header_NOTIFY {
-		if _, err = r.Client.Invoke(ctx, identity, "HandleNotify", deviceactor.ResponseInput{Identity: identity, Message: b, ReceivedAt: &receivedAt}); err != nil {
+		result, err := r.Client.Invoke(ctx, identity, "HandleNotify", deviceactor.ResponseInput{Identity: identity, Message: b, ReceivedAt: &receivedAt})
+		if err != nil {
 			return err
+		}
+		var receipt device.NotifyReceipt
+		if err := json.Unmarshal(result, &receipt); err != nil || receipt.MessageID != inbound.Message.Header.MsgId {
+			return errors.New("actor notification receipt did not match notification")
 		}
 		n := inbound.Message.GetBody().GetRequest().GetNotify()
 		if !n.SendResp {

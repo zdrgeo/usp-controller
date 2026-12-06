@@ -197,3 +197,27 @@ func TestActorClientDomainErrorsThroughDapr(t *testing.T) {
 		t.Fatal("lost typed conflict", e)
 	}
 }
+
+func TestActorClientRejectsIncompleteEvidenceResponse(t *testing.T) {
+	for name, payload := range map[string]string{
+		"missing receipt":        "",
+		"invalid JSON":           `{"revision":`,
+		"oversized valid prefix": `{}` + strings.Repeat(" ", 2<<20),
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, payload)
+			}))
+			defer server.Close()
+			c := Client{Endpoint: server.URL}
+			if _, err := c.Invoke(ctx, identity, "HandleNotify", nil); err == nil {
+				t.Fatal("incomplete response appeared to acknowledge durable notification")
+			}
+			if payload == "" {
+				if _, err := c.Invoke(ctx, identity, "HandleResponse", nil); err != nil {
+					t.Fatal("void callback rejected", err)
+				}
+			}
+		})
+	}
+}

@@ -56,12 +56,18 @@ func TestCanaryAsyncEndToEnd(t *testing.T) {
 	failSave := false
 	exports := 0
 	var notifyRoutedAt time.Time
+	fakeNotifyReceipt := false
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/method/") {
 			if strings.HasSuffix(r.URL.Path, "/HandleNotify") {
 				mu.Lock()
 				notifyRoutedAt = time.Now().UTC()
+				fake := fakeNotifyReceipt
 				mu.Unlock()
+				if fake {
+					w.Write([]byte(`{"MessageID":"different-notification"}`))
+					return
+				}
 			}
 			clone := r.Clone(r.Context())
 			u := *r.URL
@@ -297,6 +303,15 @@ func TestCanaryAsyncEndToEnd(t *testing.T) {
 	}
 	mu.Lock()
 	failSave = false
+	mu.Unlock()
+	mu.Lock()
+	fakeNotifyReceipt = true
+	mu.Unlock()
+	if err := runtime.Receive(ctx, wire, "device/topic", "device"); err == nil || len(mqtt.sends) != 1 {
+		t.Fatal("notification acknowledged without a matching actor receipt", err)
+	}
+	mu.Lock()
+	fakeNotifyReceipt = false
 	mu.Unlock()
 	arrival := time.Now().UTC().Add(-time.Second)
 	if err = runtime.ReceiveAt(ctx, wire, "device/topic", "device", arrival); err != nil || journal.count != 0 {

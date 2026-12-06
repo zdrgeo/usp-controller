@@ -47,10 +47,6 @@ func (c *Client) Invoke(ctx context.Context, id device.DeviceIdentity, method st
 		return nil, err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
-		return nil, err
-	}
 	if resp.StatusCode != http.StatusOK {
 		switch resp.StatusCode {
 		case 400:
@@ -64,6 +60,25 @@ func (c *Client) Invoke(ctx context.Context, id device.DeviceIdentity, method st
 		default:
 			return nil, fmt.Errorf("actor invocation HTTP %d", resp.StatusCode)
 		}
+	}
+	const maxResponseBytes = 2 << 20
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxResponseBytes {
+		return nil, fmt.Errorf("actor invocation response exceeds byte limit")
+	}
+	if len(b) == 0 {
+		switch method {
+		case "Activate", "HandleResponse", "Tick":
+			return nil, nil
+		default:
+			return nil, fmt.Errorf("missing actor invocation response")
+		}
+	}
+	if !json.Valid(b) {
+		return nil, fmt.Errorf("invalid actor invocation JSON")
 	}
 	var domain struct {
 		Code int `json:"device_actor_error"`
