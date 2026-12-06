@@ -135,6 +135,11 @@ func validateRestoreDispatch(backup, live []byte) error {
 			return fmt.Errorf("%w: backup would replace retained command attempt evidence", ErrConflict)
 		}
 	}
+	for id, command := range restored.Commands {
+		if command.MessageID != "" && current.Commands[id].MessageID == "" {
+			return fmt.Errorf("%w: backup would introduce an unrecognized command attempt", ErrConflict)
+		}
+	}
 	for _, s := range []*snapshot{&restored, &current} {
 		if err := rebuildObservationBarrier(s); err != nil {
 			return err

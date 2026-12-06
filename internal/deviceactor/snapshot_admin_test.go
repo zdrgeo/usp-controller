@@ -338,10 +338,15 @@ func TestRestoreDispatchPreservesSettledAttempt(t *testing.T) {
 	if _, err := a.EnqueueCommand(ctx, command("read", now.Add(time.Hour))); err != nil {
 		t.Fatal(err)
 	}
+	beforeAttempt := append([]byte(nil), b.state...)
 	if err := a.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
 	beforeResponse := append([]byte(nil), b.state...)
+	if err := validateRestoreDispatch(beforeResponse, beforeAttempt); !errors.Is(err, ErrConflict) ||
+		!strings.Contains(err.Error(), "introduce an unrecognized command attempt") {
+		t.Fatal("restore allowed an attempt absent from live state", err)
+	}
 	c, err := a.GetCommand(ctx, "read")
 	if err != nil {
 		t.Fatal(err)
