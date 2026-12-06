@@ -227,6 +227,36 @@ func TestSnapshotAdministration(t *testing.T) {
 	if e = b.RestoreSnapshot(ctx, unresolved, current); e != nil {
 		t.Fatal("restore rejected the identical unresolved attempt", e)
 	}
+	attempted, e := executing.GetCommand(ctx, second.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = executing.HandleResponse(ctx, device.DeviceResponse{Identity: identity, Message: response(attempted.MessageID)}); e != nil {
+		t.Fatal(e)
+	}
+	settledBackup, current, e := b.ExportSnapshot(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = b.RestoreSnapshot(ctx, backup, current); !errors.Is(e, ErrConflict) ||
+		!strings.Contains(e.Error(), "roll back the command attempt sequence") {
+		t.Fatal("restore lost the settled attempt ordering boundary", e)
+	}
+	var altered snapshot
+	if e := json.Unmarshal(settledBackup.Snapshot, &altered); e != nil {
+		t.Fatal(e)
+	}
+	prior := altered.Receipts[second.ID]
+	prior.Fingerprint = strings.Repeat("0", 64)
+	altered.Receipts[second.ID] = prior
+	conflicting, e := json.Marshal(altered)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e := b.RestoreSnapshot(ctx, SnapshotBackup{Format: 1, Snapshot: conflicting}, current); !errors.Is(e, ErrConflict) ||
+		!strings.Contains(e.Error(), "replace retained command attempt identity") {
+		t.Fatal("restore replaced the receipt of a retained attempt", e)
+	}
 	_, current, e = b.ExportSnapshot(ctx)
 	if e != nil {
 		t.Fatal(e)
@@ -283,5 +313,22 @@ func TestRestoreDispatchPreservesGeneratedWriteDecision(t *testing.T) {
 	}
 	if err := validateRestoreDispatch(b.state, b.state); err != nil {
 		t.Fatal("restore rejected retained generated write evidence", err)
+	}
+}
+
+func TestRestoreDispatchPreservesObservationInvalidation(t *testing.T) {
+	a, b, _, now := managedActor(t)
+	observe(t, a, "observed", *now, "target")
+	before := append([]byte(nil), b.state...)
+	*now = now.Add(time.Second)
+	if _, err := a.HandleNotify(ctx, topologyNotification("onboard", "on_board_request", "", *now)); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRestoreDispatch(before, b.state); !errors.Is(err, ErrConflict) ||
+		!strings.Contains(err.Error(), "roll back observation invalidation") {
+		t.Fatal("restore allowed pre-onboarding observations to look fresh", err)
+	}
+	if err := validateRestoreDispatch(b.state, b.state); err != nil {
+		t.Fatal("restore rejected its current observation boundary", err)
 	}
 }

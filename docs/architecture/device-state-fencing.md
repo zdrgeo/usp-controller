@@ -114,9 +114,9 @@ go run ./cmd/device-snapshot -action restore -expected-etag LIVE_ETAG \
 ```
 
 If a request times out, inspect the target before any retry: the write may already
-have committed. A successful restore can still discard receipts for externally
-completed work. It cannot revoke a command already sent, or prevent a writer that
-freshly reloads from making a subsequent valid mutation. Drain remains necessary.
+have committed. A successful restore can still discard unrelated mutation or notification
+receipts. Already-sent commands may have external effects, and a writer that
+freshly reloads can make a subsequent valid mutation. Drain remains necessary.
 
 ## Store-level recovery remains restricted
 
@@ -163,7 +163,9 @@ restore writes anything. The guard also preserves any command currently holding
 the dispatch slot, including an unacknowledged unknown outcome. Its command and
 receipt must match the backup. The backup must also retain the recorded generated
 write for any desired revision it would reactivate or allow new mutations to
-reach again. Restoring desired state can still affect later reconciliation decisions.
+reach again. A backup preserves command attempt identities and their receipts,
+and keeps the attempt sequence and observation invalidation cutoff monotonic. Restoring desired state can still affect later
+reconciliation decisions.
 
 Run the isolated live migration and managed restore drill with
 `USP_TEST_DAPR=restore go test ./internal/integration -run '^TestLiveDapr$' -count=1`.

@@ -123,6 +123,27 @@ func validateRestoreDispatch(backup, live []byte) error {
 			}
 		}
 	}
+	if restored.AttemptSequence < current.AttemptSequence {
+		return fmt.Errorf("%w: backup would roll back the command attempt sequence", ErrConflict)
+	}
+	for id, command := range current.Commands {
+		if command.MessageID == "" {
+			continue
+		}
+		kept := restored.Commands[id]
+		if kept.MessageID != command.MessageID || kept.AttemptSequence != command.AttemptSequence ||
+			restored.Receipts[id] != current.Receipts[id] {
+			return fmt.Errorf("%w: backup would replace retained command attempt identity", ErrConflict)
+		}
+	}
+	for _, s := range []*snapshot{&restored, &current} {
+		if err := rebuildObservationBarrier(s); err != nil {
+			return err
+		}
+	}
+	if restored.observationBarrier.Before(current.observationBarrier) {
+		return fmt.Errorf("%w: backup would roll back observation invalidation", ErrConflict)
+	}
 	liveQueue := make(map[device.RequestID]bool, len(current.Queue))
 	for _, id := range current.Queue {
 		liveQueue[id] = true
