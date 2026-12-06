@@ -243,8 +243,12 @@ func (a *Actor) HandleNotify(ctx context.Context, r device.DeviceNotification) (
 	s.EventSequence++
 	event := storedEvent{Epoch: hex.EncodeToString(epoch), Sequence: s.EventSequence, ReceivedAt: r.ReceivedAt.UTC(), Payload: payload}
 	// Protobuf strings can expand substantially when escaped for JSON delivery.
-	if _, err = encodeEventEnvelope(event.envelope(a.id, msg)); err != nil {
+	envelope, err := encodeEventEnvelope(event.envelope(a.id, msg))
+	if err != nil {
 		return zero, err
+	}
+	if len(envelope) > MaxEventEnvelopeBytes {
+		return zero, ErrCapacity
 	}
 	s.Outbox = append(s.Outbox, event)
 	if err = a.saveNotification(ctx, s, completionPriority); err != nil {

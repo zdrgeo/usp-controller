@@ -478,6 +478,7 @@ func TestPendingEventRejectsUnpublishableSnapshot(t *testing.T) {
 
 func TestNotificationJSONExpansionCannotCommitUnexportableEvent(t *testing.T) {
 	a, b, _, now := executable(t)
+	a.opts.MaxBytes = 4 * MaxEventEnvelopeBytes
 	n := valueNotification("expanded", *now)
 	n.Message.GetBody().GetRequest().GetNotify().GetValueChange().ParamValue = strings.Repeat("\x00", MaxEventEnvelopeBytes/6+1)
 	if _, err := a.HandleNotify(ctx, n); !errors.Is(err, ErrCapacity) {

@@ -28,7 +28,7 @@ func encodeEventEnvelope(e device.DeviceEvent) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, err := json.Marshal(struct {
+	return json.Marshal(struct {
 		ActorID       string                `json:"actor_id"`
 		Identity      device.DeviceIdentity `json:"identity"`
 		Epoch         string                `json:"epoch"`
@@ -37,13 +37,6 @@ func encodeEventEnvelope(e device.DeviceEvent) ([]byte, error) {
 		ReceivedAt    time.Time             `json:"received_at"`
 		Message       json.RawMessage       `json:"message"`
 	}{ActorID(e.Identity), e.Identity, e.Epoch, e.Sequence, e.SchemaVersion, e.ReceivedAt, message})
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > MaxEventEnvelopeBytes {
-		return nil, ErrCapacity
-	}
-	return body, nil
 }
 
 func (p *DaprEventPublisher) Publish(ctx context.Context, e device.DeviceEvent) error {
