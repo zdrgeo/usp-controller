@@ -43,27 +43,6 @@ func validateAttempts(s *snapshot, sourceSchema int) error {
 	return nil
 }
 
-func requestedGetPath(get *usp.Get, requested, resolved, path string) bool {
-	found := false
-	for _, entry := range get.ParamPaths {
-		if entry == requested {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return false
-	}
-	if requested == path {
-		return true
-	} // Exact managed parameter, never a search path.
-	if !concreteObject.MatchString(requested) || !strings.HasPrefix(resolved, requested) {
-		return false
-	}
-	depth := uint32(strings.Count(strings.TrimPrefix(resolved, requested), ".") + 1)
-	return get.MaxDepth == 0 || depth <= get.MaxDepth
-}
-
 // Projection is conservative and optional; complete protocol evidence remains on
 // the command even when result paths/types/timing cannot safely update the twin.
 func (a *Actor) projectGet(s *snapshot, c storedCommand, req *usp.Request, r device.DeviceResponse) {
@@ -84,22 +63,35 @@ func (a *Actor) projectGet(s *snapshot, c storedCommand, req *usp.Request, r dev
 	if (!s.observationBarrier.IsZero() && !c.AttemptedAt.After(s.observationBarrier)) || c.AttemptSequence == 0 || c.AttemptSequence != s.AttemptSequence || c.AttemptedAt.IsZero() || r.ReceivedAt.Before(c.AttemptedAt) || !now.Before(until) {
 		return
 	}
+	requestedPaths := make(map[string]bool, len(get.ParamPaths))
+	for _, path := range get.ParamPaths {
+		requestedPaths[path] = true
+	}
 	values := map[string]device.ParameterValue{}
 	conflicts := map[string]bool{}
 	for _, result := range response.ReqPathResults {
-		if result.GetErrCode() != 0 || result.GetErrMsg() != "" {
+		requested := result.GetRequestedPath()
+		if !requestedPaths[requested] || result.GetErrCode() != 0 || result.GetErrMsg() != "" {
 			continue
 		}
+		objectRequest := concreteObject.MatchString(requested)
 		for _, object := range result.GetResolvedPathResults() {
-			if !concreteObject.MatchString(object.GetResolvedPath()) {
+			resolved := object.GetResolvedPath()
+			if !concreteObject.MatchString(resolved) {
 				continue
+			}
+			if objectRequest {
+				suffix, ok := strings.CutPrefix(resolved, requested)
+				if !ok || (get.MaxDepth != 0 && uint32(strings.Count(suffix, ".")+1) > get.MaxDepth) {
+					continue
+				}
 			}
 			for name, value := range object.GetResultParams() {
 				if !parameterName.MatchString(name) {
 					continue
 				}
-				path := object.ResolvedPath + name
-				if _, managed := policy.Paths[path]; !managed || !requestedGetPath(get, result.RequestedPath, object.ResolvedPath, path) {
+				path := resolved + name
+				if _, managed := policy.Paths[path]; !managed || (!objectRequest && requested != path) {
 					continue
 				}
 				// Detect contradictions before type/value validation can discard a
