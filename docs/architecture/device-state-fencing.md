@@ -164,8 +164,8 @@ the dispatch slot, including an unacknowledged unknown outcome. Its command and
 receipt must match the backup. The backup must also retain the recorded generated
 write for any desired revision it would reactivate or allow new mutations to
 reach again. A backup preserves command attempt identities and their receipts,
-and keeps the attempt sequence and observation invalidation cutoff monotonic. Restoring desired state can still affect later
-reconciliation decisions.
+and keeps the attempt sequence and observation invalidation cutoff monotonic.
+Restoring desired state can still affect later reconciliation decisions.
 
-Run the isolated live migration and managed restore drill with
+Run the isolated live Redis migration, managed restore, and etcd cutover drills with
 `USP_TEST_DAPR=restore go test ./internal/integration -run '^TestLiveDapr$' -count=1`.

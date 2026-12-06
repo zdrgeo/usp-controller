@@ -294,7 +294,9 @@ func TestLiveDapr(t *testing.T) {
 		}
 	}
 	if mode == "restore" {
-		t.Run("fenced snapshot migration and restore", func(t *testing.T) { testLiveSnapshotMigrationRestore(t, hosts, redis, id) })
+		if t.Run("fenced snapshot migration and restore", func(t *testing.T) { testLiveSnapshotMigrationRestore(t, hosts, redis, id) }) {
+			t.Run("etcd restore cutover", func(t *testing.T) { testEtcdRestoreCutover(t, members[0], autoID) })
+		}
 		return
 	}
 	if !t.Run("fenced snapshot compare and set", func(t *testing.T) { testLiveSnapshotCAS(t, hosts, id) }) {
