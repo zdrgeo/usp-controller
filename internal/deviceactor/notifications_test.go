@@ -223,12 +223,30 @@ func TestOperationCompletionOrderingAndFailures(t *testing.T) {
 			if _, err := a.HandleNotify(ctx, n); err != nil {
 				t.Fatal(err)
 			}
+			completed, err := a.GetCommand(ctx, "op")
+			if err != nil {
+				t.Fatal(err)
+			}
 			if err := a.HandleResponse(ctx, response); err != nil {
 				t.Fatal(err)
 			}
-			c, err := a.GetCommand(ctx, "op")
+			c, err = a.GetCommand(ctx, "op")
 			if err != nil || c.State != want || c.Completion == nil || c.Result == nil {
 				t.Fatal(c, err)
+			}
+			wantRevision := completed.Revision
+			if order == "before-response" {
+				wantRevision++
+			}
+			if c.Revision != wantRevision || c.Reason != completed.Reason || !c.MutationOutcomeAt.Equal(completed.MutationOutcomeAt) {
+				t.Fatal("late response revision or completion outcome changed incorrectly", c)
+			}
+			if err := a.HandleResponse(ctx, response); err != nil {
+				t.Fatal(err)
+			}
+			retry, err := a.GetCommand(ctx, "op")
+			if err != nil || retry.Revision != wantRevision {
+				t.Fatal("duplicate response advanced revision", retry.Revision, err)
 			}
 			s, _ := a.load(ctx)
 			if len(s.Outbox) != 1 {

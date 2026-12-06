@@ -363,6 +363,9 @@ func (a *Actor) HandleResponse(ctx context.Context, r device.DeviceResponse) err
 		}
 		if len(c.Completion) > 0 {
 			// Completion is stronger evidence. Retain the late response without regression.
+			if err := transition(&c, c.Receipt.State, c.Reason); err != nil {
+				return err
+			}
 			c.Result = payload
 			s.Commands[id] = c
 			return a.save(ctx, s)
