@@ -198,7 +198,6 @@ func (a *Actor) load(ctx context.Context) (*snapshot, error) {
 	}
 	acknowledged := map[device.RequestID]bool{}
 	messageIDs := map[string]bool{}
-	operationKeys := map[string]bool{}
 	dispatchSlotHeld := false
 	for id, c := range s.Commands {
 		r, ok := s.Receipts[id]
@@ -217,11 +216,8 @@ func (a *Actor) load(ctx context.Context) (*snapshot, error) {
 			}
 			messageIDs[c.MessageID] = true
 		}
-		if c.OperationKey != "" {
-			if c.MessageID == "" || operationKeys[c.OperationKey] {
-				return nil, fmt.Errorf("invalid command operation key")
-			}
-			operationKeys[c.OperationKey] = true
+		if err := validateOperationEvidence(c); err != nil {
+			return nil, err
 		}
 		if ack := c.UnknownAcknowledgement; ack != nil {
 			if sourceSchema < 4 || !validAcknowledgement(ack) || ack.Revision > c.Receipt.Revision || c.MessageID == "" || acknowledged[ack.RequestID] {

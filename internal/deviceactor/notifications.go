@@ -71,6 +71,41 @@ func (a *Actor) validateEvents(s *snapshot) error {
 	return nil
 }
 
+func validateOperationEvidence(c storedCommand) error {
+	if c.OperationKey == "" {
+		if c.Receipt.State == device.CommandAwaitingCompletion || len(c.Completion) > 0 {
+			return fmt.Errorf("missing command operation key")
+		}
+		return nil
+	}
+	req := new(usp.Request)
+	if c.OperationKey != c.MessageID || proto.Unmarshal(c.Payload, req) != nil ||
+		!concreteOperation(req.GetOperate().GetCommand()) {
+		return fmt.Errorf("invalid command operation key provenance")
+	}
+	if len(c.Completion) == 0 {
+		return nil
+	}
+	msg := new(usp.Msg)
+	if proto.Unmarshal(c.Completion, msg) != nil || msg.GetHeader().GetMsgType() != usp.Header_NOTIFY ||
+		msg.GetHeader().GetMsgId() == "" {
+		return fmt.Errorf("invalid stored operation completion")
+	}
+	complete := msg.GetBody().GetRequest().GetNotify().GetOperComplete()
+	if complete == nil || complete.OperationResp == nil || complete.CommandKey != c.OperationKey ||
+		complete.ObjPath+complete.CommandName != req.GetOperate().GetCommand() {
+		return fmt.Errorf("stored operation completion does not match command")
+	}
+	state := device.CommandSucceeded
+	if complete.GetCmdFailure() != nil {
+		state = device.CommandFailed
+	}
+	if c.Receipt.State != state {
+		return fmt.Errorf("stored operation completion disagrees with command outcome")
+	}
+	return nil
+}
+
 // HandleNotify commits receipt, twin, completion evidence and outbox atomically.
 // Receipt identity is scoped to this device and USP message ID. Arrival time is
 // excluded from the fingerprint so retransmission after a lost ACK is harmless.

@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+
 	"testing"
 	"time"
 
@@ -251,6 +253,22 @@ func TestOperationCompletionOrderingAndFailures(t *testing.T) {
 			s, _ := a.load(ctx)
 			if len(s.Outbox) != 1 {
 				t.Fatal("duplicate completion export")
+			}
+			if order == "before-response" {
+				wrongKey := proto.CloneOf(n.Message)
+				wrongKey.GetBody().GetRequest().GetNotify().GetOperComplete().CommandKey = "other-attempt"
+				stored := s.Commands["op"]
+				stored.Completion, err = proto.Marshal(wrongKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.Commands["op"] = stored
+				if err := a.save(ctx, s); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := a.GetCommand(ctx, "op"); err == nil || !strings.Contains(err.Error(), "completion does not match command") {
+					t.Fatal("restored command accepted unrelated completion evidence", err)
+				}
 			}
 		})
 	}

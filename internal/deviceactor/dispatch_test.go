@@ -373,7 +373,9 @@ func TestInvalidRestoredExplicitCommandUnblocksQueue(t *testing.T) {
 func TestRestoredCommandCorrelationRejectsAmbiguousIdentity(t *testing.T) {
 	a, b, _, now := executable(t)
 	for _, id := range []device.RequestID{"first", "second"} {
-		if _, err := a.EnqueueCommand(ctx, command(id, now.Add(time.Minute))); err != nil {
+		r := command(id, now.Add(time.Minute))
+		r.Request = &usp.Request{ReqType: &usp.Request_Operate{Operate: &usp.Operate{Command: "Device.Reboot()"}}}
+		if _, err := a.EnqueueCommand(ctx, r); err != nil {
 			t.Fatal(err)
 		}
 	}
