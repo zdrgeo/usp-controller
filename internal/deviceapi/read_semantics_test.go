@@ -72,6 +72,17 @@ func TestActorReadsNeverDescribeWritesOrCacheMutableEvidence(t *testing.T) {
 	if w.Code != 503 || !strings.Contains(w.Body.String(), "admission may have committed") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("mutation uncertainty guidance changed", w.Code, w.Body.String())
 	}
+	invoker.err = nil // HTTP success with no corresponding mutation receipt.
+	w = call("PATCH", "/v2/devices/device/desired", body, token)
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "admission may have committed") {
+		t.Fatal("desired mutation acknowledged without its receipt", w.Code, w.Body.String())
+	}
+	w = call("PUT", "/v2/devices/device/execution",
+		`{"request_id":"pause","expected_revision":0,"paused":true,"reason":"review"}`, token)
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "admission may have committed") {
+		t.Fatal("execution decision acknowledged without its receipt", w.Code, w.Body.String())
+	}
+
 }
 
 func TestMissingCommandReceiptDoesNotReturnAccepted(t *testing.T) {

@@ -235,6 +235,17 @@ func Handler(next http.Handler, invoker Invoker, devices map[string]device.Devic
 			failure(w, err)
 			return
 		}
+		var receipt struct {
+			RequestID device.RequestID `json:"request_id"`
+			Revision  uint64           `json:"revision"`
+			Paused    *bool            `json:"paused"`
+		}
+		if err := json.Unmarshal(b, &receipt); err != nil || receipt.RequestID != request.RequestID ||
+			receipt.Revision == 0 || receipt.Revision-1 != request.ExpectedRevision ||
+			receipt.Paused == nil || *receipt.Paused != request.Paused {
+			failure(w, errors.New("invalid execution control receipt"))
+			return
+		}
 		output(w, 200, b)
 	}))
 	if opts.TwinEnabled {
@@ -291,6 +302,12 @@ func Handler(next http.Handler, invoker Invoker, devices map[string]device.Devic
 			b, err := invoker.Invoke(r.Context(), id, "SetDesired", device.SetDesiredRequest{ExpectedPolicyFingerprint: input.ExpectedPolicyFingerprint, ID: input.RequestID, ExpectedRevision: *input.ExpectedRevision, Values: input.Values, Remove: input.Remove})
 			if err != nil {
 				failure(w, err)
+				return
+			}
+			var receipt device.DesiredReceipt
+			if err := json.Unmarshal(b, &receipt); err != nil || receipt.ID != input.RequestID ||
+				receipt.Revision == 0 || receipt.Revision-1 != *input.ExpectedRevision {
+				failure(w, errors.New("invalid desired state receipt"))
 				return
 			}
 			output(w, 200, b)
