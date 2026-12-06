@@ -414,3 +414,41 @@ func TestRestoredCommandCorrelationRejectsAmbiguousIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestLateOperateAcceptancePreservesAcknowledgedQueueRelease(t *testing.T) {
+	a, b, sender, now := executable(t)
+	r := command("operate", now.Add(time.Minute))
+	r.Request = &usp.Request{ReqType: &usp.Request_Operate{Operate: &usp.Operate{Command: "Device.Reboot()"}}}
+	if _, err := a.EnqueueCommand(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	sender.err = errors.New("publication uncertain")
+	if err := a.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.GetCommand(ctx, r.ID)
+	if err != nil || c.State != device.CommandUnknown {
+		t.Fatal(c.State, err)
+	}
+	if _, err := a.AcknowledgeUnknown(ctx, device.AcknowledgeUnknownRequest{ID: r.ID, RequestID: "review", ExpectedRevision: c.Revision, Reason: "reviewed"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.HandleResponse(ctx, device.DeviceResponse{Identity: identity, Message: operateResponse(c.MessageID, true)}); err != nil {
+		t.Fatal(err)
+	}
+	sender.err = nil
+	a, err = NewExecuting(identity, b, a.opts, sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err = a.GetCommand(ctx, r.ID)
+	if err != nil || c.State != device.CommandAwaitingCompletion || c.UnknownAcknowledgement == nil || c.Result == nil {
+		t.Fatal("late acceptance or acknowledgement lost after restart", c.State, err)
+	}
+	if _, err := a.EnqueueCommand(ctx, command("next", r.Deadline)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Tick(ctx); err != nil || len(sender.calls) != 2 || sender.calls[1].Message.GetBody().GetRequest().GetGet() == nil {
+		t.Fatal("late acceptance blocked the queue or replayed the operation", err)
+	}
+}

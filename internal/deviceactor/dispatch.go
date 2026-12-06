@@ -145,7 +145,10 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 		return nil
 	}
 	for _, c := range s.Commands {
-		if blocksUnknown(c) || c.Receipt.State == device.CommandAwaitingResponse || c.Receipt.State == device.CommandAwaitingCompletion {
+		// A late Operate acceptance can advance acknowledged history to
+		// awaiting completion without reopening its dispatch barrier.
+		if blocksUnknown(c) || c.Receipt.State == device.CommandAwaitingResponse ||
+			(c.Receipt.State == device.CommandAwaitingCompletion && c.UnknownAcknowledgement == nil) {
 			return nil
 		}
 	}
