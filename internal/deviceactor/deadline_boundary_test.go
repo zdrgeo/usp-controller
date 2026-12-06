@@ -13,6 +13,7 @@ import (
 type delayedBeginBackend struct {
 	*memoryBackend
 	afterBegin func()
+	commandID  device.RequestID
 }
 
 func (b delayedBeginBackend) Save(ctx context.Context, data []byte) error {
@@ -23,7 +24,7 @@ func (b delayedBeginBackend) Save(ctx context.Context, data []byte) error {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return err
 	}
-	if s.Commands["command"].Receipt.State == device.CommandAttempting {
+	if s.Commands[b.commandID].Receipt.State == device.CommandAttempting {
 		b.afterBegin()
 	}
 	return nil
@@ -37,7 +38,7 @@ func TestDeadlineDuringConfirmedBeginSkipsHandoffAndNeverReplays(t *testing.T) {
 			if _, err := a.EnqueueCommand(ctx, command("command", deadline)); err != nil {
 				t.Fatal(err)
 			}
-			a.backend = delayedBeginBackend{memoryBackend: b, afterBegin: func() { *now = deadline.Add(offset) }}
+			a.backend = delayedBeginBackend{memoryBackend: b, commandID: "command", afterBegin: func() { *now = deadline.Add(offset) }}
 			if err := a.Tick(ctx); !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatal("elapsed deadline did not stop handoff", err)
 			}
@@ -61,5 +62,38 @@ func TestDeadlineDuringConfirmedBeginSkipsHandoffAndNeverReplays(t *testing.T) {
 				t.Fatal("elapsed durable attempt replayed", recovered, err)
 			}
 		})
+	}
+}
+
+func TestObservationExpiryDuringBeginSkipsGeneratedWriteHandoff(t *testing.T) {
+	a, b, sender, now := managedActor(t)
+	observe(t, a, "observed", *now, "old")
+	if _, err := a.SetDesired(ctx, desired("desired", 0)); err != nil {
+		t.Fatal(err)
+	}
+	expiry := now.Add(a.opts.Freshness)
+	*now = expiry.Add(-time.Second)
+	a.backend = delayedBeginBackend{
+		memoryBackend: b, commandID: "reconcile-1",
+		afterBegin: func() { *now = expiry },
+	}
+	if err := a.Tick(ctx); !errors.Is(err, ErrConflict) || len(sender.calls) != 0 {
+		t.Fatal("generated write crossed handoff with expired evidence", err)
+	}
+	begun, err := a.GetCommand(ctx, "reconcile-1")
+	if err != nil || begun.State != device.CommandAttempting || !now.Before(begun.Deadline) {
+		t.Fatal("expected a committed attempt with time remaining", begun.State, err)
+	}
+	restarted, err := NewExecuting(identity, b, a.opts, sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = expiry.Add(-time.Second)
+	if err := restarted.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := restarted.GetCommand(ctx, begun.ID)
+	if err != nil || recovered.State != device.CommandUnknown || recovered.MessageID != begun.MessageID || len(sender.calls) != 0 {
+		t.Fatal("committed attempt was lost or replayed", recovered.State, err)
 	}
 }

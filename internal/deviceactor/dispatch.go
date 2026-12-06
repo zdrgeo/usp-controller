@@ -267,9 +267,6 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 		c.MutationBarrierAt = &cutoff
 	}
 	s.Commands[id] = c
-	if c.MutationBarrierAt != nil {
-		advanceObservationBarrier(s, request, *c.MutationBarrierAt)
-	}
 	a.compactQueue(s)
 	if err = a.saveOrdinary(ctx, s); err != nil {
 		return err
@@ -283,8 +280,14 @@ func (a *Actor) Tick(ctx context.Context) (resultErr error) {
 	// enter transport after the accepted deadline, even if that transport does
 	// not inspect its context before queueing. Keep the durable attempt for
 	// conservative unknown recovery, just as for post-begin cancellation.
-	if !a.opts.Now().Before(c.Deadline) {
+	handoffAt := a.opts.Now().UTC()
+	if !handoffAt.Before(c.Deadline) {
 		return context.DeadlineExceeded
+	}
+	// The derived barrier still reflects the pre-begin snapshot. The durable
+	// mutation cutoff is on the command and is rebuilt on the next load.
+	if c.DesiredRevision != 0 && !a.currentReconciliation(s, c, handoffAt) {
+		return fmt.Errorf("%w: reconciliation observations expired before handoff", ErrConflict)
 	}
 	sendCtx, cancel := context.WithDeadline(ctx, c.Deadline)
 	sendCtx, stop := context.WithTimeout(sendCtx, 5*time.Second)
