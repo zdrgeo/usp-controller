@@ -18,24 +18,29 @@ func (a *Actor) RefreshTwin(ctx context.Context, r device.RefreshTwinRequest) (d
 	if !validExecutionID(r.RequestID) || r.Deadline.IsZero() {
 		return device.CommandReceipt{}, ErrInvalid
 	}
-	if len(r.Paths) > len(a.opts.Policy.Paths) {
+	if len(r.Paths) > 1024 {
 		return device.CommandReceipt{}, ErrInvalid
 	}
-	paths := make([]string, 0, len(a.opts.Policy.Paths))
-	if len(r.Paths) == 0 {
+	paths := append([]string(nil), r.Paths...)
+	if len(paths) == 0 {
 		for path := range a.opts.Policy.Paths {
-			paths = append(paths, path)
-		}
-	} else {
-		seen := make(map[string]bool, len(r.Paths))
-		for _, path := range r.Paths {
-			if _, allowed := a.opts.Policy.Paths[path]; !allowed || seen[path] {
-				return device.CommandReceipt{}, ErrInvalid
-			}
-			seen[path] = true
 			paths = append(paths, path)
 		}
 	}
 	sort.Strings(paths)
-	return a.EnqueueCommand(ctx, device.CommandRequest{ExpectedPolicyFingerprint: r.ExpectedPolicyFingerprint, ID: r.RequestID, Deadline: r.Deadline, Request: &usp.Request{ReqType: &usp.Request_Get{Get: &usp.Get{ParamPaths: paths, MaxDepth: 1}}}})
+	req := &usp.Request{ReqType: &usp.Request_Get{Get: &usp.Get{ParamPaths: paths, MaxDepth: 1}}}
+	if !validGeneratedGet(req) {
+		return device.CommandReceipt{}, ErrInvalid
+	}
+	return a.enqueueCommand(ctx, device.CommandRequest{
+		ExpectedPolicyFingerprint: r.ExpectedPolicyFingerprint,
+		ID:                        r.RequestID, Deadline: r.Deadline, Request: req,
+	}, func() error {
+		for _, path := range paths {
+			if _, allowed := a.opts.Policy.Paths[path]; !allowed {
+				return ErrInvalid
+			}
+		}
+		return nil
+	})
 }

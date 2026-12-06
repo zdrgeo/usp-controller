@@ -33,12 +33,11 @@ same command ID conflicts. Unguarded historical payload/deadline fingerprints
 remain unchanged. Identical command retries can recover their existing receipt
 after policy changes or deadline expiry without sending or rewriting state.
 
-Refresh forwards its guard with the normalized scoped Get. It still constructs
-scope under current policy before ordinary command receipt lookup. Path withdrawal
-can reject a selection, and all-path policy changes can alter the built Get and
-conflict with an old receipt. The guard does not reconstruct historical refresh
-scope or bypass projection prerequisites; inspect the retained command in those
-cases. Equivalent reordered paths retain the existing normalized identity rules.
+Refresh forwards its guard with the normalized scoped Get. An explicit path list
+can recover the same command receipt after path withdrawal. Current managed-path
+checks apply to new admission. All-path shorthand still builds its scope from
+current policy, so a change to that scope can conflict with the old receipt.
+Projection prerequisites and normalized path ordering still apply.
 
 ## Receipt recovery and scope
 

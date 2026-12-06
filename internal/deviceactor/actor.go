@@ -563,6 +563,10 @@ func (a *Actor) Report(ctx context.Context, r ReportRequest) (uint64, error) {
 	return s.ReportedRevision, nil
 }
 func (a *Actor) EnqueueCommand(ctx context.Context, r device.CommandRequest) (device.CommandReceipt, error) {
+	return a.enqueueCommand(ctx, r, nil)
+}
+
+func (a *Actor) enqueueCommand(ctx context.Context, r device.CommandRequest, validateNew func() error) (device.CommandReceipt, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	zero := device.CommandReceipt{}
@@ -603,6 +607,11 @@ func (a *Actor) EnqueueCommand(ctx context.Context, r device.CommandRequest) (de
 			return zero, err
 		}
 		return s.Commands[r.ID].Receipt, nil
+	}
+	if validateNew != nil {
+		if err := validateNew(); err != nil {
+			return zero, err
+		}
 	}
 	if err := a.requireTwinPolicy(r.ExpectedPolicyFingerprint); err != nil {
 		return zero, err

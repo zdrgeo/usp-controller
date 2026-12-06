@@ -51,7 +51,7 @@ new queued command and no resend after an attempt. Identity binds the effective
 sorted Get scope: reordered selections and an all-path shorthand resolving to
 that same set recover the same receipt. Changed deadlines, a changed path set,
 reuse for a different command or a policy change that alters the built request
-produce a conflict. Selected paths must still belong to the current policy;
+produce a conflict. New selections must belong to the current policy;
 explicit subsets avoid accidental expansion when new policy paths are added.
 Inspect the original command before choosing a new ID. A new explicit
 refresh consumes another retained command/receipt and can hit bounded capacity;
@@ -74,9 +74,9 @@ a write acknowledgement, convergence guarantee or continuously maintained twin.
 Refresh also accepts optional `expected_policy_fingerprint` from actor status.
 For new admission it must match the current managed policy/freshness token. It is
 part of immutable command identity; omitting it preserves historical unguarded
-receipt encoding. Scope normalization and current path checks still precede
-command receipt lookup, so this does not recover historical scope after policy
-withdrawal. See [policy guards](device-twin-policy-guard.md) for details. It does
+receipt encoding. Scope normalization precedes command receipt lookup. Explicit selections can
+recover their original receipt after path withdrawal, and new admission checks
+current policy. See [policy guards](device-twin-policy-guard.md) for details. It does
 not freeze policy for later dispatch or replace projection guards.
 
 ## Validation and compatibility

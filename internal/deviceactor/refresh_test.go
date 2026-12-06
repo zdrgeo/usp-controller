@@ -90,6 +90,21 @@ func TestRefreshScopeAdmissionAndReceiptRecovery(t *testing.T) {
 			t.Fatal("scope escaped policy or duplicate check", paths, err)
 		}
 	}
+	policy := *opts.Policy
+	policy.Paths = map[string]device.ManagedPath{"Device.Test.Flag": {Type: "boolean"}}
+	opts.Policy = &policy
+	withdrawn, err := NewExecuting(identity, b, opts, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := withdrawn.RefreshTwin(ctx, r); err != nil || got.ID != r.RequestID || got.Revision != 1 {
+		t.Fatal("withdrawn explicit scope lost an already accepted receipt", got, err)
+	}
+	stale.ExpectedPolicyFingerprint = ""
+	if _, err := withdrawn.RefreshTwin(ctx, stale); !errors.Is(err, ErrInvalid) {
+		t.Fatal("withdrawn scope admitted a new refresh", err)
+	}
+
 	if b.saves != saves || string(b.state) != before || len(f.calls) != 0 {
 		t.Fatal("recovery/rejection changed state or dispatched work")
 	}
