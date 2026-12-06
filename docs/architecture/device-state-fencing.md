@@ -154,3 +154,10 @@ remain applicable to unsupported store-level operations. Production real-device,
 node-loss and whole-site restore gates remain open. See the
 [live integration guide](device-dapr-integration.md) and
 [Dapr state concurrency semantics](https://docs.dapr.io/reference/api/state_api/).
+
+Managed restore checks each queued command in the backup against the live
+snapshot identified by the supplied ETag. Its command receipt, payload, deadline
+and generated provenance must match live queued intent with no recorded attempt.
+A missing, cancelled or attempted live command causes a conflict before the
+restore writes anything. This check covers queued commands already in the
+backup. Restoring desired state can still affect later reconciliation decisions.

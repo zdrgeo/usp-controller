@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"example.com/usp-controller/internal/device"
 )
 
 func TestSnapshotAdministration(t *testing.T) {
@@ -23,6 +25,14 @@ func TestSnapshotAdministration(t *testing.T) {
 		if r.Header.Get("dapr-api-token") != "secret" {
 			t.Error("missing API token")
 			w.WriteHeader(401)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/reminders") {
+			if r.Method == http.MethodGet {
+				fmt.Fprint(w, `{"reminders":[]}`)
+			} else {
+				w.WriteHeader(http.StatusNoContent)
+			}
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/v1.0/actors/") {
@@ -165,6 +175,35 @@ func TestSnapshotAdministration(t *testing.T) {
 	got, _, e := b.ExportSnapshot(ctx)
 	if e != nil || !sameStateJSON(got.Snapshot, backup.Snapshot) {
 		t.Fatal("ambiguous restore not recoverable", e)
+	}
+	actor, e := New(identity, b, DefaultOptions())
+	if e != nil {
+		t.Fatal(e)
+	}
+	request := command("restore-queue", time.Now().Add(time.Hour))
+	if _, e = actor.EnqueueCommand(ctx, request); e != nil {
+		t.Fatal(e)
+	}
+	queuedBackup, current, e := b.ExportSnapshot(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = b.RestoreSnapshot(ctx, queuedBackup, current); e != nil {
+		t.Fatal("restore rejected identical live queued intent", e)
+	}
+	if _, e = actor.CancelCommand(ctx, device.CancelCommandRequest{ID: request.ID, ExpectedRevision: 1}); e != nil {
+		t.Fatal(e)
+	}
+	_, current, e = b.ExportSnapshot(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = b.RestoreSnapshot(ctx, queuedBackup, current); !errors.Is(e, ErrConflict) {
+		t.Fatal("restore resurrected cancelled queued intent", e)
+	}
+	retained, e := actor.GetCommand(ctx, request.ID)
+	if e != nil || retained.State != device.CommandCancelled {
+		t.Fatal("rejected restore changed command state", e)
 	}
 	mu.Lock()
 	state = nil

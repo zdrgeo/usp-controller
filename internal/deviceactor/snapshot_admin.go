@@ -1,10 +1,13 @@
 package deviceactor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"example.com/usp-controller/internal/device"
 )
 
 // SnapshotBackup contains application data only. Storage ETags must never be
@@ -78,7 +81,8 @@ func (b *FencedDaprBackend) RestoreSnapshot(ctx context.Context, backup Snapshot
 	if err != nil {
 		return err
 	}
-	if _, err = b.Load(ctx); err != nil {
+	live, err := b.Load(ctx)
+	if err != nil {
 		return err
 	}
 	if b.etag != expectedETag {
@@ -86,7 +90,43 @@ func (b *FencedDaprBackend) RestoreSnapshot(ctx context.Context, backup Snapshot
 		b.etag = ""
 		return ErrConflict
 	}
+	if err := validateRestoreQueue(data, live); err != nil {
+		b.loaded = false
+		b.etag = ""
+		return err
+	}
 	return b.commit(ctx, data, expectedETag)
+}
+
+// A storage version fences concurrent writers. Compare queued intent with the
+// protected live snapshot to prevent a backup from resurrecting an old command.
+func validateRestoreQueue(backup, live []byte) error {
+	var restored, current snapshot
+	if err := json.Unmarshal(backup, &restored); err != nil {
+		return err
+	}
+	if len(restored.Queue) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(live, &current); err != nil {
+		return err
+	}
+	liveQueue := make(map[device.RequestID]bool, len(current.Queue))
+	for _, id := range current.Queue {
+		liveQueue[id] = true
+	}
+	for _, id := range restored.Queue {
+		want, have := restored.Commands[id], current.Commands[id]
+		if !liveQueue[id] || have.Receipt.State != device.CommandQueued || have.MessageID != "" ||
+			have.AttemptSequence != 0 || !have.AttemptedAt.IsZero() || have.OperationKey != "" ||
+			restored.Receipts[id] != current.Receipts[id] || want.Receipt != have.Receipt ||
+			!want.Deadline.Equal(have.Deadline) || !bytes.Equal(want.Payload, have.Payload) ||
+			want.DesiredRevision != have.DesiredRevision || want.ObservationRevision != have.ObservationRevision ||
+			want.VerificationRevision != have.VerificationRevision {
+			return fmt.Errorf("%w: backup queue differs from live unattempted intent", ErrConflict)
+		}
+	}
+	return nil
 }
 
 // Reuse the Actor's full snapshot validation and schema upgrade without running
