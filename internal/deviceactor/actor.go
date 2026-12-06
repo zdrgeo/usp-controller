@@ -197,10 +197,24 @@ func (a *Actor) load(ctx context.Context) (*snapshot, error) {
 		queued[id] = true
 	}
 	acknowledged := map[device.RequestID]bool{}
+	messageIDs := map[string]bool{}
+	operationKeys := map[string]bool{}
 	for id, c := range s.Commands {
 		r, ok := s.Receipts[id]
 		if !ok || r.Kind != "command" || c.Receipt.ID != id || c.Receipt.Revision == 0 || c.Deadline.IsZero() {
 			return nil, fmt.Errorf("inconsistent command state")
+		}
+		if c.MessageID != "" {
+			if messageIDs[c.MessageID] {
+				return nil, fmt.Errorf("duplicate command message ID")
+			}
+			messageIDs[c.MessageID] = true
+		}
+		if c.OperationKey != "" {
+			if c.MessageID == "" || operationKeys[c.OperationKey] {
+				return nil, fmt.Errorf("invalid command operation key")
+			}
+			operationKeys[c.OperationKey] = true
 		}
 		if ack := c.UnknownAcknowledgement; ack != nil {
 			if sourceSchema < 4 || !validAcknowledgement(ack) || ack.Revision > c.Receipt.Revision || c.MessageID == "" || acknowledged[ack.RequestID] {
@@ -242,10 +256,16 @@ func (a *Actor) load(ctx context.Context) (*snapshot, error) {
 		}
 		switch c.Receipt.State {
 		case device.CommandQueued:
+			if c.MessageID != "" || c.OperationKey != "" {
+				return nil, fmt.Errorf("publish identity on queued command")
+			}
 			if !queued[id] {
 				return nil, fmt.Errorf("queued command missing from index")
 			}
 		case device.CommandCancelled, device.CommandExpired:
+			if c.MessageID != "" || c.OperationKey != "" {
+				return nil, fmt.Errorf("publish identity on unattempted command")
+			}
 		case device.CommandAttempting, device.CommandAwaitingResponse, device.CommandAwaitingCompletion, device.CommandUnknown, device.CommandSucceeded, device.CommandFailed:
 			if c.MessageID == "" {
 				return nil, fmt.Errorf("missing publish identity")

@@ -369,3 +369,48 @@ func TestInvalidRestoredExplicitCommandUnblocksQueue(t *testing.T) {
 		})
 	}
 }
+
+func TestRestoredCommandCorrelationRejectsAmbiguousIdentity(t *testing.T) {
+	a, b, _, now := executable(t)
+	for _, id := range []device.RequestID{"first", "second"} {
+		if _, err := a.EnqueueCommand(ctx, command(id, now.Add(time.Minute))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := a.load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []device.RequestID{"first", "second"} {
+		c := s.Commands[id]
+		c.Receipt.State = device.CommandAwaitingResponse
+		c.MessageID = string(id)
+		c.OperationKey = string(id)
+		c.AttemptSequence = uint64(i + 1)
+		c.AttemptedAt = *now
+		s.Commands[id] = c
+	}
+	s.AttemptSequence = 2
+	s.Queue = nil
+
+	first := s.Commands["first"]
+	second := s.Commands["second"]
+	for _, field := range []string{"message ID", "operation key"} {
+		t.Run(field, func(t *testing.T) {
+			conflicting := second
+			if field == "message ID" {
+				conflicting.MessageID = first.MessageID
+			} else {
+				conflicting.OperationKey = first.OperationKey
+			}
+			s.Commands["second"] = conflicting
+			if err := a.save(ctx, s); err != nil {
+				t.Fatal(err)
+			}
+			saves := b.saves
+			if _, err := a.GetCommand(ctx, "first"); err == nil || b.saves != saves {
+				t.Fatal("ambiguous correlation snapshot was accepted", err)
+			}
+		})
+	}
+}
