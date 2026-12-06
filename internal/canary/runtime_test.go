@@ -55,8 +55,14 @@ func TestCanaryAsyncEndToEnd(t *testing.T) {
 	reminders := map[string]bool{}
 	failSave := false
 	exports := 0
+	var notifyRoutedAt time.Time
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/method/") {
+			if strings.HasSuffix(r.URL.Path, "/HandleNotify") {
+				mu.Lock()
+				notifyRoutedAt = time.Now().UTC()
+				mu.Unlock()
+			}
 			clone := r.Clone(r.Context())
 			u := *r.URL
 			clone.URL = &u
@@ -302,6 +308,12 @@ func TestCanaryAsyncEndToEnd(t *testing.T) {
 	var twin device.DeviceTwin
 	if err != nil || json.Unmarshal(twinBody, &twin) != nil || twin.Reported["Device.X"].FreshUntil.Sub(twin.Reported["Device.X"].ReceivedAt) != 75*time.Second {
 		t.Fatal("configured observation freshness did not reach actor ingestion", string(twinBody), err)
+	}
+	mu.Lock()
+	routedAt := notifyRoutedAt
+	mu.Unlock()
+	if arrived := twin.Reported["Device.X"].ReceivedAt; !arrived.Before(routedAt) {
+		t.Fatal("notification was timestamped after actor routing", arrived, routedAt)
 	}
 	secondNotify := proto.Clone(notify).(*usp.Msg)
 	secondNotify.Header.MsgId = "n-batch"

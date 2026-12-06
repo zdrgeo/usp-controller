@@ -82,6 +82,8 @@ type CommandCancel struct {
 type ResponseInput struct {
 	Identity device.DeviceIdentity `json:"identity"`
 	Message  json.RawMessage       `json:"message"`
+	// ReceivedAt is set by authenticated controller ingress before actor routing.
+	ReceivedAt *time.Time `json:"received_at,omitempty"`
 }
 
 // CommandUnknownAcknowledgement is an explicit operator release, never a retry.

@@ -57,9 +57,10 @@ Inspect the original command before choosing a new ID. A new explicit
 refresh consumes another retained command/receipt and can hit bounded capacity;
 there is no pruning, periodic polling or automatic retry of uncertain reads.
 
-The response callback now assigns a controller receive timestamp, as notification
-callbacks already do. Device-provided time is not accepted as observation arrival
-time. Correlated results use the existing [Get projection](device-get-observations.md)
+Controller ingress timestamps notifications and responses before routing to the
+actor. Older internal callers can omit that field and use callback time. Replica
+clocks must agree for observations to pass receive-time validation. Deploy updated
+callback hosts before ingress sends the timestamp field. Correlated results use the existing [Get projection](device-get-observations.md)
 and [mutation barrier](device-observation-barrier.md), including exact scope/type
 checks, latest-attempt ordering, conservative timestamp ties and freshness anchored
 to attempt start. Partial/unusable results may leave some paths stale. Full USP

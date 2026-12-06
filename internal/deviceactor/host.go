@@ -204,12 +204,16 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !h.decode(w, r, &input) {
 				return
 			}
+			receivedAt := time.Now().UTC()
+			if input.ReceivedAt != nil {
+				receivedAt = input.ReceivedAt.UTC()
+			}
 			msg := new(usp.Msg)
 			if err := protojson.Unmarshal(input.Message, msg); err != nil {
 				respond(w, nil, ErrInvalid)
 				return
 			}
-			receipt, err := a.HandleNotify(r.Context(), device.DeviceNotification{Identity: input.Identity, Message: msg, ReceivedAt: time.Now().UTC()})
+			receipt, err := a.HandleNotify(r.Context(), device.DeviceNotification{Identity: input.Identity, Message: msg, ReceivedAt: receivedAt})
 			respond(w, receipt, err)
 			return
 		case "HandleResponse":
@@ -217,12 +221,16 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !h.decode(w, r, &input) {
 				return
 			}
+			receivedAt := time.Now().UTC()
+			if input.ReceivedAt != nil {
+				receivedAt = input.ReceivedAt.UTC()
+			}
 			msg := new(usp.Msg)
 			if err := protojson.Unmarshal(input.Message, msg); err != nil {
 				respond(w, nil, ErrInvalid)
 				return
 			}
-			respond(w, nil, a.HandleResponse(r.Context(), device.DeviceResponse{Identity: input.Identity, Message: msg, ReceivedAt: time.Now().UTC()}))
+			respond(w, nil, a.HandleResponse(r.Context(), device.DeviceResponse{Identity: input.Identity, Message: msg, ReceivedAt: receivedAt}))
 			return
 		case "Tick":
 			respond(w, nil, a.Tick(r.Context()))

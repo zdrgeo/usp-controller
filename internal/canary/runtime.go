@@ -182,6 +182,7 @@ func (r *Runtime) Receive(ctx context.Context, payload []byte, reply, sender str
 	if !selected {
 		return r.legacy.Receive(ctx, payload, reply, sender)
 	}
+	receivedAt := time.Now().UTC()
 	inbound, err := protocol.Decode(payload, reply, sender, r.controllerID, r.routes)
 	if err != nil {
 		return err
@@ -195,7 +196,7 @@ func (r *Runtime) Receive(ctx context.Context, payload []byte, reply, sender str
 		return err
 	}
 	if inbound.Message.Header.MsgType == usp.Header_NOTIFY {
-		if _, err = r.Client.Invoke(ctx, identity, "HandleNotify", deviceactor.ResponseInput{Identity: identity, Message: b}); err != nil {
+		if _, err = r.Client.Invoke(ctx, identity, "HandleNotify", deviceactor.ResponseInput{Identity: identity, Message: b, ReceivedAt: &receivedAt}); err != nil {
 			return err
 		}
 		n := inbound.Message.GetBody().GetRequest().GetNotify()
@@ -209,7 +210,7 @@ func (r *Runtime) Receive(ctx context.Context, payload []byte, reply, sender str
 		}
 		return r.mqtt.Publish(ctx, reply, encoded)
 	}
-	_, err = r.Client.Invoke(ctx, identity, "HandleResponse", deviceactor.ResponseInput{Identity: identity, Message: b})
+	_, err = r.Client.Invoke(ctx, identity, "HandleResponse", deviceactor.ResponseInput{Identity: identity, Message: b, ReceivedAt: &receivedAt})
 	if errors.Is(err, deviceactor.ErrNotFound) {
 		return nil
 	}
