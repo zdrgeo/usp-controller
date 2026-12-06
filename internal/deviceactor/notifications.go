@@ -49,7 +49,9 @@ func (a *Actor) validateEvents(s *snapshot) error {
 	}
 	var previous uint64
 	for _, e := range s.Outbox {
-		if e.Epoch == "" || e.Sequence == 0 || e.Sequence <= previous || e.Sequence > s.EventSequence || e.ReceivedAt.IsZero() {
+		epoch, err := hex.DecodeString(e.Epoch)
+		if err != nil || len(epoch) != 16 || hex.EncodeToString(epoch) != e.Epoch ||
+			e.Sequence == 0 || e.Sequence <= previous || e.Sequence > s.EventSequence || e.ReceivedAt.IsZero() {
 			return fmt.Errorf("invalid event outbox")
 		}
 		msg := new(usp.Msg)
@@ -63,7 +65,7 @@ func (a *Actor) validateEvents(s *snapshot) error {
 		if s.Inbox[msg.GetHeader().GetMsgId()] != fp {
 			return fmt.Errorf("outbox missing matching receipt")
 		}
-		if msg.GetHeader().GetMsgType() != usp.Header_NOTIFY {
+		if msg.GetHeader().GetMsgType() != usp.Header_NOTIFY || msg.GetBody().GetRequest().GetNotify().GetNotification() == nil {
 			return fmt.Errorf("invalid outbox payload")
 		}
 		previous = e.Sequence

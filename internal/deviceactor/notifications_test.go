@@ -435,3 +435,43 @@ func TestNotificationReceiptRecoveryAcrossClockRollback(t *testing.T) {
 		}
 	}
 }
+
+func TestPendingEventRejectsUnpublishableSnapshot(t *testing.T) {
+	for _, fault := range []string{"epoch", "body"} {
+		t.Run(fault, func(t *testing.T) {
+			a, b, _, now := executable(t)
+			sink := &eventSink{}
+			a.publisher = sink
+			n := valueNotification("n", *now)
+			if _, err := a.HandleNotify(ctx, n); err != nil {
+				t.Fatal(err)
+			}
+			s, err := a.load(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			event := &s.Outbox[0]
+			switch fault {
+			case "epoch":
+				event.Epoch = "invalid"
+			case "body":
+				n.Message.Body = nil
+				event.Payload, err = proto.Marshal(n.Message)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.Inbox["n"], err = fingerprint(event.Payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			b.state, err = json.Marshal(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Tick(ctx); err == nil || len(sink.events) != 0 {
+				t.Fatalf("tick error = %v, published %d events", err, len(sink.events))
+			}
+		})
+	}
+}
