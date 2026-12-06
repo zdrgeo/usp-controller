@@ -83,6 +83,16 @@ func TestActorReadsNeverDescribeWritesOrCacheMutableEvidence(t *testing.T) {
 		t.Fatal("execution decision acknowledged without its receipt", w.Code, w.Body.String())
 	}
 
+	for _, tc := range []struct{ suffix, body string }{
+		{"cancel", `{"expected_revision":1}`},
+		{"acknowledge-unknown", `{"request_id":"review","expected_revision":3,"reason":"reviewed"}`},
+	} {
+		w := call("POST", "/v2/devices/device/commands/read/"+tc.suffix, tc.body, token)
+		if w.Code != 503 || !strings.Contains(w.Body.String(), "admission may have committed") {
+			t.Fatal("command control succeeded without its receipt", tc.suffix, w.Code, w.Body.String())
+		}
+	}
+
 }
 
 func TestMissingCommandReceiptDoesNotReturnAccepted(t *testing.T) {

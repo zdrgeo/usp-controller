@@ -185,6 +185,12 @@ func Handler(next http.Handler, invoker Invoker, devices map[string]device.Devic
 			failure(w, err)
 			return
 		}
+		var receipt deviceactor.CommandOutput
+		if err := json.Unmarshal(b, &receipt); err != nil || receipt.RequestID != device.RequestID(r.PathValue("command")) ||
+			receipt.State != device.CommandCancelled || receipt.Revision == 0 || receipt.Revision-1 != input.ExpectedRevision {
+			failure(w, errors.New("invalid cancellation receipt"))
+			return
+		}
 		output(w, 200, b)
 	}))
 	mux.HandleFunc("POST /v2/devices/{device}/commands/{command}/acknowledge-unknown", auth(func(w http.ResponseWriter, r *http.Request, id device.DeviceIdentity) {
@@ -203,6 +209,18 @@ func Handler(next http.Handler, invoker Invoker, devices map[string]device.Devic
 		b, err := invoker.Invoke(r.Context(), id, "AcknowledgeUnknown", deviceactor.CommandUnknownAcknowledgement{CommandID: device.RequestID(r.PathValue("command")), RequestID: input.RequestID, ExpectedRevision: input.ExpectedRevision, Reason: input.Reason})
 		if err != nil {
 			failure(w, err)
+			return
+		}
+		var receipt deviceactor.CommandOutput
+		if err := json.Unmarshal(b, &receipt); err != nil || receipt.RequestID != device.RequestID(r.PathValue("command")) ||
+			receipt.UnknownAcknowledgement == nil {
+			failure(w, errors.New("missing unknown-outcome acknowledgement"))
+			return
+		}
+		ack := receipt.UnknownAcknowledgement
+		if ack.RequestID != input.RequestID || ack.Revision == 0 || ack.Revision-1 != input.ExpectedRevision ||
+			receipt.Revision < ack.Revision || ack.Reason != strings.TrimSpace(input.Reason) || ack.RecordedAt.IsZero() {
+			failure(w, errors.New("invalid unknown-outcome acknowledgement"))
 			return
 		}
 		output(w, 200, b)
